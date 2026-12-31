@@ -1,0 +1,748 @@
+/// High-performance, zero-allocation Unicode-to-ASCII transliteration engine
+/// with 100% bit-for-bit parity against `deunicode 1.6.2`.
+///
+/// Architecture:
+/// - **Prefix SIMD fast path (`< 0x7F`):** fused `std.simd.u8x32` + `u8x16`
+///   scan-and-store copies leading ASCII (`0x00..=0x7E`) directly into `out` at
+///   32 bytes/iteration without decoding UTF-8 or consulting the lookup table.
+/// - **Interior printable-ASCII fast path (`0x20..=0x7E`):** runs of printable
+///   ASCII after the first non-ASCII byte are bulk-copied via `u8x16` SIMD and
+///   tight scalar copy without table lookups.
+/// - **Zero-backtrack `pending_space` state machine:** mathematically isomorphic
+///   to `deunicode 1.6.2`'s `AsciiCharsIter` trailing-space trimming rule, never
+///   writing a speculative trailing space past an exact-sized output buffer.
+/// - **Hybrid O(1) lookup:** direct 0-indirection `load_u32_le` for all of
+///   `U+0000..=U+04FF` (Latin, Greek, Cyrillic) and compact 2-level deduplicated
+///   blocks for `U+0500..=U+222DD` (CJK, Hangul, Arabic, Hebrew, emoji).
+namespace deunicode
+
+/// Default replacement string ("tofu") used by [[deunicode]] and [[deunicode_into]].
+pub const DEFAULT_TOFU: str = "[?]"
+
+// ---------------------------------------------------------------------------
+// Fast ASCII checks & SIMD prefix helpers
+// ---------------------------------------------------------------------------
+
+/// Returns `true` if every byte in `s` is 7-bit ASCII (`< 0x80`).
+/// Uses Blood's SIMD `std.bytes.is_ascii`.
+@inline(always)
+pub fn is_pure_ascii(s: [u8]) -> bool {
+    std.bytes.is_ascii(s)
+}
+
+/// Scans `input[from..end]` for the first byte `>= 0x7F` using 32-byte and
+/// 16-byte SIMD vectors with a scalar tail. Returns `end` if all bytes `< 0x7F`.
+@inline(always)
+@overflow(wrap)
+priv fn find_ge_7f(input: [u8], from: u64, end: u64) -> u64 {
+    let i: u64 = from
+    if end - i >= 32u64 {
+        let lim32: u64 = end - 32u64
+        let v7f32: simd<u8, 32> = std.simd.u8x32.splat(0x7Fu8)
+        while i <= lim32 {
+            let v: simd<u8, 32> = std.simd.u8x32.load(input, i)
+            let hit: u32 = (v >= v7f32).bitmask()
+            if hit != 0u32 {
+                return i + hit.trailing_zeros().to_u64()
+            }
+            i += 32u64
+        }
+    }
+    if end - i >= 16u64 {
+        let v7f16: simd<u8, 16> = std.simd.u8x16.splat(0x7Fu8)
+        let v: simd<u8, 16> = std.simd.u8x16.load(input, i)
+        let hit: u32 = (v >= v7f16).bitmask()
+        if hit != 0u32 {
+            return i + hit.trailing_zeros().to_u64()
+        }
+        i += 16u64
+    }
+    while i < end {
+        if input[i] >= 0x7Fu8 {
+            return i
+        }
+        i += 1u64
+    }
+    end
+}
+
+/// Fused SIMD scan-and-copy of the leading `< 0x7F` prefix of `input[start..end]`
+/// directly into `out[0..]`. Returns the number of bytes copied (which equals
+/// `end - start` if the entire slice is `< 0x7F`).
+@inline(always)
+@overflow(wrap)
+priv fn copy_prefix_lt_7f(
+    input: [u8],
+    start: u64,
+    end: u64,
+    mut out: [u8],
+) -> u64 fails { DeunicodeError } {
+    let n: u64 = end - start
+    let out_cap: u64 = out.len()
+    if out_cap >= n {
+        let i: u64 = start
+        let w: u64 = 0u64
+        if end - i >= 32u64 {
+            let lim32: u64 = end - 32u64
+            let v7f32: simd<u8, 32> = std.simd.u8x32.splat(0x7Fu8)
+            while i <= lim32 {
+                let v: simd<u8, 32> = std.simd.u8x32.load(input, i)
+                let hit: u32 = (v >= v7f32).bitmask()
+                if hit == 0u32 {
+                    std.simd.u8x32.store(v, mut out, w)
+                    i += 32u64
+                    w += 32u64
+                } else {
+                    let adv: u64 = hit.trailing_zeros().to_u64()
+                    if adv > 0u64 {
+                        std.slice.copy_bytes(mut out[w..w + adv], input[i..i + adv])
+                    }
+                    return w + adv
+                }
+            }
+        }
+        if end - i >= 16u64 {
+            let v7f16: simd<u8, 16> = std.simd.u8x16.splat(0x7Fu8)
+            let v: simd<u8, 16> = std.simd.u8x16.load(input, i)
+            let hit: u32 = (v >= v7f16).bitmask()
+            if hit == 0u32 {
+                std.simd.u8x16.store(v, mut out, w)
+                i += 16u64
+                w += 16u64
+            } else {
+                let adv: u64 = hit.trailing_zeros().to_u64()
+                if adv > 0u64 {
+                    std.slice.copy_bytes(mut out[w..w + adv], input[i..i + adv])
+                }
+                return w + adv
+            }
+        }
+        while i < end {
+            let b: u8 = input[i]
+            if b >= 0x7Fu8 {
+                return w
+            }
+            out[w] = b
+            i += 1u64
+            w += 1u64
+        }
+        return w
+    }
+
+    // Slow path when out_cap < input length: output might still fit if trailing
+    // characters map to empty strings (e.g. DEL / combining marks).
+    let first_ge: u64 = find_ge_7f(input, start, end)
+    let prefix_len: u64 = first_ge - start
+    if prefix_len > out_cap {
+        fail DeunicodeError.buffer_too_small(out_cap)
+    }
+    if prefix_len > 0u64 {
+        std.slice.copy_bytes(mut out[0u64..prefix_len], input[start..first_ge])
+    }
+    prefix_len
+}
+
+// ---------------------------------------------------------------------------
+// Strict RFC 3629 UTF-8 Scalar Decoder (zero-alloc, zero-trap)
+// ---------------------------------------------------------------------------
+
+/// Decodes a non-ASCII UTF-8 scalar starting at `at` (`b0 = b[at] >= 0x80`).
+/// Validates canonical RFC 3629 encoding (rejects overlong forms, UTF-16
+/// surrogates `U+D800..=U+DFFF`, values `> U+10FFFF`, and truncated sequences).
+@inline(always)
+@overflow(wrap)
+priv fn decode_utf8_non_ascii(
+    b: [u8],
+    at: u64,
+    end: u64,
+    b0: u8,
+) -> (u32, u64) fails { DeunicodeError } {
+    if b0 < 0xC2u8 {
+        fail DeunicodeError.invalid_utf8(at)
+    }
+    if b0 < 0xE0u8 {
+        if at + 2u64 > end {
+            fail DeunicodeError.invalid_utf8(at)
+        }
+        let b1: u8 = b[at + 1u64]
+        if (b1 & 0xC0u8) != 0x80u8 {
+            fail DeunicodeError.invalid_utf8(at)
+        }
+        let cp: u32 = (((b0 & 0x1Fu8).to_u32()) << 6u32) | ((b1 & 0x3Fu8).to_u32())
+        return (cp, at + 2u64)
+    }
+    if b0 < 0xF0u8 {
+        if at + 3u64 > end {
+            fail DeunicodeError.invalid_utf8(at)
+        }
+        let b1: u8 = b[at + 1u64]
+        let b2: u8 = b[at + 2u64]
+        if (b1 & 0xC0u8) != 0x80u8 || (b2 & 0xC0u8) != 0x80u8 {
+            fail DeunicodeError.invalid_utf8(at)
+        }
+        if (b0 == 0xE0u8 && b1 < 0xA0u8) || (b0 == 0xEDu8 && b1 >= 0xA0u8) {
+            fail DeunicodeError.invalid_utf8(at)
+        }
+        let cp: u32 = (((b0 & 0x0Fu8).to_u32()) << 12u32)
+            | (((b1 & 0x3Fu8).to_u32()) << 6u32)
+            | ((b2 & 0x3Fu8).to_u32())
+        return (cp, at + 3u64)
+    }
+    if b0 <= 0xF4u8 {
+        if at + 4u64 > end {
+            fail DeunicodeError.invalid_utf8(at)
+        }
+        let b1: u8 = b[at + 1u64]
+        let b2: u8 = b[at + 2u64]
+        let b3: u8 = b[at + 3u64]
+        if (b1 & 0xC0u8) != 0x80u8 || (b2 & 0xC0u8) != 0x80u8 || (b3 & 0xC0u8) != 0x80u8 {
+            fail DeunicodeError.invalid_utf8(at)
+        }
+        if (b0 == 0xF0u8 && b1 < 0x90u8) || (b0 == 0xF4u8 && b1 >= 0x90u8) {
+            fail DeunicodeError.invalid_utf8(at)
+        }
+        let cp: u32 = (((b0 & 0x07u8).to_u32()) << 18u32)
+            | (((b1 & 0x3Fu8).to_u32()) << 12u32)
+            | (((b2 & 0x3Fu8).to_u32()) << 6u32)
+            | ((b3 & 0x3Fu8).to_u32())
+        return (cp, at + 4u64)
+    }
+    fail DeunicodeError.invalid_utf8(at)
+}
+
+// ---------------------------------------------------------------------------
+// Single-Character API (Zero-Alloc & Owned)
+// ---------------------------------------------------------------------------
+
+/// Looks up the zero-allocation [[CharMapping]] for Unicode code point `cp`.
+/// Returns `.None` if `cp` is unmapped, a UTF-16 surrogate (`U+D800..=U+DFFF`),
+/// or out of range (`> U+10FFFF`).
+///
+/// Exact 100% parity with `deunicode::deunicode_char` in `deunicode 1.6.2`.
+@inline(always)
+pub fn deunicode_char_bytes(cp: u32) -> Option<CharMapping> {
+    let raw: u32 = lookup_raw(cp)
+    if (raw >> 16u32) == 0xFFu32 {
+        return .None
+    }
+    .Some(CharMapping.from_raw(raw))
+}
+
+/// Alias for [[deunicode_char_bytes]] returning a zero-alloc [[CharMapping]].
+@inline(always)
+pub fn deunicode_char_mapping(cp: u32) -> Option<CharMapping> {
+    deunicode_char_bytes(cp)
+}
+
+/// Writes the ASCII transliteration of Unicode code point `cp` directly into
+/// `out`, returning `.Some(written_len)` or `.None` if `cp` is unmapped.
+/// Fails with `BufferTooSmall` if `out` cannot hold the transliteration.
+@inline(always)
+pub fn deunicode_char_into(cp: u32, mut out: [u8]) -> Option<u64> fails { DeunicodeError } {
+    let raw: u32 = lookup_raw(cp)
+    if (raw >> 16u32) == 0xFFu32 {
+        return .None
+    }
+    let m: CharMapping = CharMapping.from_raw(raw)
+    let n: u64 = m.copy_into(mut out, 0u64)?
+    .Some(n)
+}
+
+/// Returns the ASCII transliteration of Unicode code point `cp` as a `str`,
+/// or `.None` if `cp` is unmapped.
+///
+/// Exact 100% parity with `deunicode::deunicode_char` (`deunicode 1.6.2`).
+@inline(always)
+pub fn deunicode_char(cp: u32) -> Option<str> {
+    let raw: u32 = lookup_raw(cp)
+    if (raw >> 16u32) == 0xFFu32 {
+        return .None
+    }
+    .Some(CharMapping.from_raw(raw).to_str())
+}
+
+/// Convenience overload of [[deunicode_char]] accepting a `std.text.Char`.
+@inline(always)
+pub fn deunicode_scalar(c: std.text.Char) -> Option<str> {
+    deunicode_char(c)
+}
+
+// ---------------------------------------------------------------------------
+// Zero-Allocation Streaming Cursor (`AsciiCharsIter`)
+// ---------------------------------------------------------------------------
+
+/// Creates a zero-allocation [[AsciiCharsIter]] cursor positioned at the start
+/// of valid UTF-8 `input`, mirroring `deunicode::AsciiCharsIter::new`.
+pub fn AsciiCharsIter.new(input: [u8]) -> AsciiCharsIter fails { DeunicodeError } {
+    if input.is_empty() {
+        return AsciiCharsIter { pos: 0u64, next_raw: RAW_UNMAPPED, has_next: false }
+    }
+    let b0: u8 = input[0u64]
+    let (cp, next_pos): (u32, u64) = if b0 < 0x80u8 {
+        (b0.to_u32(), 1u64)
+    } else {
+        decode_utf8_non_ascii(input, 0u64, input.len(), b0)?
+    }
+    AsciiCharsIter {
+        pos: next_pos,
+        next_raw: lookup_raw(cp),
+        has_next: true,
+    }
+}
+
+/// Advances `it` over `input` by one Unicode scalar, applying `deunicode 1.6.2`
+/// trailing-space trimming (drops a trailing `' '` from any multi-byte mapping
+/// when followed by end-of-input or a mapping starting with `' '`).
+pub fn AsciiCharsIter.next(
+    mut it: AsciiCharsIter,
+    input: [u8],
+) -> Option<AsciiChunk> fails { DeunicodeError } {
+    if !it.has_next {
+        return .None
+    }
+    let cur_raw: u32 = it.next_raw
+    let n: u64 = input.len()
+    if it.pos < n {
+        let b0: u8 = input[it.pos]
+        let (cp, next_pos): (u32, u64) = if b0 < 0x80u8 {
+            (b0.to_u32(), it.pos + 1u64)
+        } else {
+            decode_utf8_non_ascii(input, it.pos, n, b0)?
+        }
+        it.pos = next_pos
+        it.next_raw = lookup_raw(cp)
+        it.has_next = true
+    } else {
+        it.next_raw = RAW_UNMAPPED
+        it.has_next = false
+    }
+
+    if (cur_raw >> 16u32) == 0xFFu32 {
+        return .Some(.Unmapped)
+    }
+    let m: CharMapping = CharMapping.from_raw(cur_raw)
+    let mlen: u64 = m.len()
+    if mlen > 1u64 && m.last_byte() == .Some(0x20u8) {
+        let trim: bool = if !it.has_next {
+            true
+        } else if (it.next_raw >> 16u32) == 0xFFu32 {
+            false
+        } else {
+            CharMapping.from_raw(it.next_raw).first_byte() == .Some(0x20u8)
+        }
+        if trim {
+            return .Some(.Mapped(m.drop_last()))
+        }
+    }
+    .Some(.Mapped(m))
+}
+
+// ---------------------------------------------------------------------------
+// Zero-Allocation Buffer Transliteration (`*_into`, `*_len`)
+// ---------------------------------------------------------------------------
+
+/// Transliterates the UTF-8 byte slice `input[start..end]` directly into `out`,
+/// substituting `tofu` for unmapped code points.
+///
+/// - **Zero heap allocations** (verified under `@budget(max_heap_allocs: 0)`).
+/// - **100% bit-for-bit identical** to `deunicode::deunicode_with_tofu` (`1.6.2`).
+@overflow(wrap)
+pub fn deunicode_with_tofu_range_into(
+    input: [u8],
+    start: u64,
+    end: u64,
+    tofu: [u8],
+    mut out: [u8],
+) -> u64 fails { DeunicodeError } {
+    assert start <= end && end <= input.len()
+    if start == end {
+        return 0u64
+    }
+
+    // Fast path: fused SIMD scan-and-copy for leading < 0x7F bytes.
+    let prefix: u64 = copy_prefix_lt_7f(input, start, end, mut out)?
+    let i: u64 = start + prefix
+    if i == end {
+        return prefix
+    }
+
+    let w: u64 = prefix
+    let out_cap: u64 = out.len()
+    let tofu_len: u64 = tofu.len()
+    let pending_space: bool = false
+
+    while i < end {
+        let b0: u8 = input[i]
+        if b0 < 0x80u8 {
+            if b0 >= 0x20u8 && b0 < 0x7Fu8 {
+                // Printable ASCII run: maps 1-to-1 to itself, never starts pending_space.
+                if pending_space {
+                    if b0 != 0x20u8 {
+                        if w >= out_cap {
+                            fail DeunicodeError.buffer_too_small(out_cap)
+                        }
+                        out[w] = 0x20u8
+                        w += 1u64
+                    }
+                    pending_space = false
+                }
+
+                // 16-byte SIMD bulk copy for interior printable ASCII runs.
+                if end - i >= 16u64 && out_cap - w >= 16u64 {
+                    let v20: simd<u8, 16> = std.simd.u8x16.splat(0x20u8)
+                    let v7f: simd<u8, 16> = std.simd.u8x16.splat(0x7Fu8)
+                    while end - i >= 16u64 && out_cap - w >= 16u64 {
+                        let v: simd<u8, 16> = std.simd.u8x16.load(input, i)
+                        let bad: u32 = ((v < v20) | (v >= v7f)).bitmask()
+                        if bad == 0u32 {
+                            std.simd.u8x16.store(v, mut out, w)
+                            i += 16u64
+                            w += 16u64
+                        } else {
+                            let adv: u64 = bad.trailing_zeros().to_u64()
+                            if adv > 0u64 {
+                                std.slice.copy_bytes(mut out[w..w + adv], input[i..i + adv])
+                                i += adv
+                                w += adv
+                            }
+                            break
+                        }
+                    }
+                }
+
+                // Scalar printable ASCII run copy (tight inner loop, zero table lookups).
+                while i < end {
+                    let b: u8 = input[i]
+                    if b < 0x20u8 || b >= 0x7Fu8 {
+                        break
+                    }
+                    if w >= out_cap {
+                        fail DeunicodeError.buffer_too_small(out_cap)
+                    }
+                    out[w] = b
+                    i += 1u64
+                    w += 1u64
+                }
+            } else {
+                // Control byte (0x00..=0x1F) or DEL (0x7F) after first >= 0x7F byte:
+                // maps to Some("") in deunicode 1.6.2 (flushes any pending space!).
+                if pending_space {
+                    if w >= out_cap {
+                        fail DeunicodeError.buffer_too_small(out_cap)
+                    }
+                    out[w] = 0x20u8
+                    w += 1u64
+                    pending_space = false
+                }
+                i += 1u64
+            }
+            continue
+        }
+
+        // Non-ASCII UTF-8 scalar -> O(1) hybrid table lookup.
+        let (cp, next_i): (u32, u64) = decode_utf8_non_ascii(input, i, end, b0)?
+        i = next_i
+        let raw: u32 = lookup_raw(cp)
+        let rlen: u32 = raw >> 16u32
+
+        if rlen == 0xFFu32 {
+            // Unmapped: keep any pending space, then emit custom tofu bytes.
+            if pending_space {
+                if w >= out_cap {
+                    fail DeunicodeError.buffer_too_small(out_cap)
+                }
+                out[w] = 0x20u8
+                w += 1u64
+                pending_space = false
+            }
+            if tofu_len > 0u64 {
+                if tofu_len > out_cap - w {
+                    fail DeunicodeError.buffer_too_small(out_cap)
+                }
+                std.slice.copy_bytes(mut out[w..w + tofu_len], tofu)
+                w += tofu_len
+            }
+        } else if rlen == 0u32 {
+            // Mapped to Some(""): does not start with ' ', so flush pending space.
+            if pending_space {
+                if w >= out_cap {
+                    fail DeunicodeError.buffer_too_small(out_cap)
+                }
+                out[w] = 0x20u8
+                w += 1u64
+                pending_space = false
+            }
+        } else if rlen == 1u32 {
+            let c0: u8 = (raw & 0xFFu32).to_u8()
+            if pending_space {
+                if c0 != 0x20u8 {
+                    if w >= out_cap {
+                        fail DeunicodeError.buffer_too_small(out_cap)
+                    }
+                    out[w] = 0x20u8
+                    w += 1u64
+                }
+                pending_space = false
+            }
+            if w >= out_cap {
+                fail DeunicodeError.buffer_too_small(out_cap)
+            }
+            out[w] = c0
+            w += 1u64
+        } else if rlen == 2u32 {
+            let c0: u8 = (raw & 0xFFu32).to_u8()
+            let c1: u8 = ((raw >> 8u32) & 0xFFu32).to_u8()
+            if pending_space {
+                if c0 != 0x20u8 {
+                    if w >= out_cap {
+                        fail DeunicodeError.buffer_too_small(out_cap)
+                    }
+                    out[w] = 0x20u8
+                    w += 1u64
+                }
+                pending_space = false
+            }
+            if c1 == 0x20u8 {
+                if w >= out_cap {
+                    fail DeunicodeError.buffer_too_small(out_cap)
+                }
+                out[w] = c0
+                w += 1u64
+                pending_space = true
+            } else {
+                if 2u64 > out_cap - w {
+                    fail DeunicodeError.buffer_too_small(out_cap)
+                }
+                out[w] = c0
+                out[w + 1u64] = c1
+                w += 2u64
+            }
+        } else {
+            let off: u64 = (raw & 0xFFFFu32).to_u64()
+            let mlen: u64 = rlen.to_u64()
+            let first: u8 = MAPPING[off]
+            if pending_space {
+                if first != 0x20u8 {
+                    if w >= out_cap {
+                        fail DeunicodeError.buffer_too_small(out_cap)
+                    }
+                    out[w] = 0x20u8
+                    w += 1u64
+                }
+                pending_space = false
+            }
+            let emit_len: u64 = if MAPPING[off + mlen - 1u64] == 0x20u8 {
+                pending_space = true
+                mlen - 1u64
+            } else {
+                mlen
+            }
+            if emit_len > out_cap - w {
+                fail DeunicodeError.buffer_too_small(out_cap)
+            }
+            std.slice.copy_bytes(mut out[w..w + emit_len], MAPPING[off..off + emit_len])
+            w += emit_len
+        }
+    }
+
+    // Any remaining pending_space at end-of-input is trimmed automatically.
+    w
+}
+
+/// Transliterates UTF-8 `input` directly into `out`, replacing unmapped code
+/// points with `tofu`. Zero heap allocations (`@budget(max_heap_allocs: 0)`).
+@inline(always)
+pub fn deunicode_with_tofu_into(
+    input: [u8],
+    tofu: [u8],
+    mut out: [u8],
+) -> u64 fails { DeunicodeError } {
+    deunicode_with_tofu_range_into(input, 0u64, input.len(), tofu, mut out)?
+}
+
+/// Transliterates UTF-8 `input` directly into `out`, replacing unmapped code
+/// points with `"[?]"`. Zero heap allocations (`@budget(max_heap_allocs: 0)`).
+@inline(always)
+pub fn deunicode_into(input: [u8], mut out: [u8]) -> u64 fails { DeunicodeError } {
+    deunicode_with_tofu_range_into(input, 0u64, input.len(), DEFAULT_TOFU, mut out)?
+}
+
+/// Computes the exact ASCII output byte length of `deunicode_with_tofu(input, tofu)`
+/// without allocating or writing to an output buffer.
+@overflow(wrap)
+pub fn deunicode_with_tofu_len(input: [u8], tofu: [u8]) -> u64 fails { DeunicodeError } {
+    let n: u64 = input.len()
+    let i: u64 = find_ge_7f(input, 0u64, n)
+    if i == n {
+        return n
+    }
+    let w: u64 = i
+    let tofu_len: u64 = tofu.len()
+    let pending_space: bool = false
+
+    while i < n {
+        let b0: u8 = input[i]
+        if b0 < 0x80u8 {
+            if b0 >= 0x20u8 && b0 < 0x7Fu8 {
+                if pending_space {
+                    if b0 != 0x20u8 {
+                        w += 1u64
+                    }
+                    pending_space = false
+                }
+                while i < n {
+                    let b: u8 = input[i]
+                    if b < 0x20u8 || b >= 0x7Fu8 {
+                        break
+                    }
+                    i += 1u64
+                    w += 1u64
+                }
+            } else {
+                if pending_space {
+                    w += 1u64
+                    pending_space = false
+                }
+                i += 1u64
+            }
+            continue
+        }
+
+        let (cp, next_i): (u32, u64) = decode_utf8_non_ascii(input, i, n, b0)?
+        i = next_i
+        let raw: u32 = lookup_raw(cp)
+        let rlen: u32 = raw >> 16u32
+
+        if rlen == 0xFFu32 {
+            if pending_space {
+                w += 1u64
+                pending_space = false
+            }
+            w += tofu_len
+        } else if rlen == 0u32 {
+            if pending_space {
+                w += 1u64
+                pending_space = false
+            }
+        } else if rlen == 1u32 {
+            let c0: u8 = (raw & 0xFFu32).to_u8()
+            if pending_space {
+                if c0 != 0x20u8 {
+                    w += 1u64
+                }
+                pending_space = false
+            }
+            w += 1u64
+        } else if rlen == 2u32 {
+            let c0: u8 = (raw & 0xFFu32).to_u8()
+            let c1: u8 = ((raw >> 8u32) & 0xFFu32).to_u8()
+            if pending_space {
+                if c0 != 0x20u8 {
+                    w += 1u64
+                }
+                pending_space = false
+            }
+            if c1 == 0x20u8 {
+                w += 1u64
+                pending_space = true
+            } else {
+                w += 2u64
+            }
+        } else {
+            let off: u64 = (raw & 0xFFFFu32).to_u64()
+            let mlen: u64 = rlen.to_u64()
+            if pending_space {
+                if MAPPING[off] != 0x20u8 {
+                    w += 1u64
+                }
+                pending_space = false
+            }
+            if MAPPING[off + mlen - 1u64] == 0x20u8 {
+                pending_space = true
+                w += mlen - 1u64
+            } else {
+                w += mlen
+            }
+        }
+    }
+    w
+}
+
+/// Computes the exact ASCII output byte length of `deunicode(input)` with zero allocations.
+@inline(always)
+pub fn deunicode_len(input: [u8]) -> u64 fails { DeunicodeError } {
+    deunicode_with_tofu_len(input, DEFAULT_TOFU)?
+}
+
+// ---------------------------------------------------------------------------
+// Ergonomic Owned String API
+// ---------------------------------------------------------------------------
+
+/// Materializes `deunicode_with_tofu` for a valid UTF-8 `str` known to contain
+/// at least one byte `>= 0x7F`.
+priv fn deunicode_to_owned(s: str, tofu: str) -> str {
+    let sb: [u8] = s
+    let tb: [u8] = tofu
+    if sb.len() <= 80u64 {
+        let stack: [u8; 256] = [0u8; 256]
+        let res: Result<u64, DeunicodeError> = try deunicode_with_tofu_into(sb, tb, mut stack)
+        if res is .Ok(written) {
+            if written == 0u64 {
+                return ""
+            }
+            return std.text.from_utf8_lossy(stack[0u64..written])
+        }
+    }
+    let req: u64 = deunicode_with_tofu_len(sb, tb) catch {
+        DeunicodeError { .. } => 0u64,
+    }
+    if req == 0u64 {
+        return ""
+    }
+    let buf: std.bytes.Bytes = std.bytes.Bytes.zeroed(req)
+    {
+        let dst: [u8] = buf.slice_mut(0u64, req)
+        let _ = deunicode_with_tofu_into(sb, tb, mut dst) catch {
+            DeunicodeError { .. } => 0u64,
+        }
+    }
+    buf.into_str_lossy()
+}
+
+/// Copy-on-write Unicode-to-ASCII transliteration: returns `.Unchanged` with
+/// zero heap allocation if `s` already consists solely of bytes `< 0x7F`,
+/// otherwise returns `.Owned(transliterated)`.
+///
+/// Matches `deunicode::deunicode_with_tofu_cow` (`deunicode 1.6.2`).
+pub fn deunicode_with_tofu_cow(s: str, tofu: str) -> DeunicodeCow {
+    let sb: [u8] = s
+    if find_ge_7f(sb, 0u64, sb.len()) == sb.len() {
+        return .Unchanged
+    }
+    .Owned(deunicode_to_owned(s, tofu))
+}
+
+/// Transliterates `s` into pure ASCII, replacing unknown characters with `tofu`.
+///
+/// Matches `deunicode::deunicode_with_tofu` (`deunicode 1.6.2`).
+pub fn deunicode_with_tofu(s: str, tofu: str) -> str {
+    let sb: [u8] = s
+    if find_ge_7f(sb, 0u64, sb.len()) == sb.len() {
+        return s.clone()
+    }
+    deunicode_to_owned(s, tofu)
+}
+
+/// Transliterates `s` into pure ASCII, replacing unknown characters with `"[?]"`.
+///
+/// Matches `deunicode::deunicode` (`deunicode 1.6.2`).
+@inline(always)
+pub fn deunicode(s: str) -> str {
+    deunicode_with_tofu(s, DEFAULT_TOFU)
+}
+
+/// Alias for [[deunicode]] matching `AsciiChars::to_ascii_lossy` (`deunicode 1.6.2`).
+@inline(always)
+pub fn to_ascii_lossy(s: str) -> str {
+    deunicode(s)
+}

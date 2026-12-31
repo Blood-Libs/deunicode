@@ -1,0 +1,243 @@
+/// Core value types for `deunicode`: [[DeunicodeError]], [[DeunicodeErrorKind]],
+/// [[CharMapping]], [[DeunicodeCow]], [[AsciiChunk]], and [[AsciiCharsIter]].
+///
+/// All hot-path types are `@derive(Copy, Eq, Hash, Show)` value types with zero
+/// heap allocation.
+namespace deunicode
+
+/// Error category for zero-allocation byte-buffer transliteration and slugging.
+@derive(Copy, Eq, Hash, Show)
+pub enum DeunicodeErrorKind {
+    /// Destination slice did not have enough space to hold the ASCII output.
+    BufferTooSmall
+    /// Input byte slice contained an ill-formed UTF-8 byte sequence.
+    InvalidUtf8
+}
+
+/// Zero-allocation error returned by `*_into` and `*_len` routines.
+@derive(Copy, Eq, Hash, Show)
+pub struct DeunicodeError {
+    pub kind: DeunicodeErrorKind
+    /// Destination capacity on `BufferTooSmall`, or offending byte offset on `InvalidUtf8`.
+    pub at: u64
+}
+
+/// Constructs a `BufferTooSmall` [[DeunicodeError]] recording the destination capacity.
+@inline(always)
+pub fn DeunicodeError.buffer_too_small(capacity: u64) -> DeunicodeError {
+    DeunicodeError { kind: .BufferTooSmall, at: capacity }
+}
+
+/// Constructs an `InvalidUtf8` [[DeunicodeError]] recording the offending byte offset.
+@inline(always)
+pub fn DeunicodeError.invalid_utf8(offset: u64) -> DeunicodeError {
+    DeunicodeError { kind: .InvalidUtf8, at: offset }
+}
+
+/// Zero-allocation descriptor of one Unicode scalar's ASCII transliteration,
+/// backed directly by `MAPPING` (for length `>= 3`) or stored inline (for
+/// length `0..=2`).
+@derive(Copy, Eq, Hash, Show)
+pub struct CharMapping {
+    raw: u32
+}
+
+/// Constructs a [[CharMapping]] from an internal non-unmapped packed `u32`.
+@inline(always)
+fn CharMapping.from_raw(raw: u32) -> CharMapping {
+    CharMapping { raw }
+}
+
+/// Byte length of this ASCII transliteration (`0..=41`).
+@inline(always)
+pub fn CharMapping.len(m: CharMapping) -> u64 {
+    (m.raw >> 16u32).to_u64()
+}
+
+/// Whether this transliteration is intentionally empty (`""`).
+@inline(always)
+pub fn CharMapping.is_empty(m: CharMapping) -> bool {
+    (m.raw >> 16u32) == 0u32
+}
+
+/// Returns the ASCII byte at index `i` (`0 <= i < m.len()`).
+@inline(always)
+@overflow(wrap)
+pub fn CharMapping.byte(m: CharMapping, i: u64) -> u8 {
+    let n: u64 = (m.raw >> 16u32).to_u64()
+    assert i < n
+    if n <= 2u64 {
+        if i == 0u64 {
+            (m.raw & 0xFFu32).to_u8()
+        } else {
+            ((m.raw >> 8u32) & 0xFFu32).to_u8()
+        }
+    } else {
+        let off: u64 = (m.raw & 0xFFFFu32).to_u64()
+        MAPPING[off + i]
+    }
+}
+
+/// Returns the first ASCII byte of `m`, or `.None` if `m` is empty.
+@inline(always)
+pub fn CharMapping.first_byte(m: CharMapping) -> Option<u8> {
+    let n: u64 = (m.raw >> 16u32).to_u64()
+    if n == 0u64 {
+        return .None
+    }
+    if n <= 2u64 {
+        return .Some((m.raw & 0xFFu32).to_u8())
+    }
+    .Some(MAPPING[(m.raw & 0xFFFFu32).to_u64()])
+}
+
+/// Returns the last ASCII byte of `m`, or `.None` if `m` is empty.
+@inline(always)
+@overflow(wrap)
+pub fn CharMapping.last_byte(m: CharMapping) -> Option<u8> {
+    let n: u64 = (m.raw >> 16u32).to_u64()
+    if n == 0u64 {
+        return .None
+    }
+    if n == 1u64 {
+        return .Some((m.raw & 0xFFu32).to_u8())
+    }
+    if n == 2u64 {
+        return .Some(((m.raw >> 8u32) & 0xFFu32).to_u8())
+    }
+    let off: u64 = (m.raw & 0xFFFFu32).to_u64()
+    .Some(MAPPING[off + n - 1u64])
+}
+
+/// Returns a new [[CharMapping]] with its final byte dropped (requires `m.len() > 0`).
+@inline(always)
+@overflow(wrap)
+fn CharMapping.drop_last(m: CharMapping) -> CharMapping {
+    let n: u32 = m.raw >> 16u32
+    if n <= 1u32 {
+        return CharMapping { raw: 0u32 }
+    }
+    if n == 2u32 {
+        return CharMapping { raw: (1u32 << 16u32) | (m.raw & 0xFFu32) }
+    }
+    if n == 3u32 {
+        let off: u64 = (m.raw & 0xFFFFu32).to_u64()
+        let b0: u32 = MAPPING[off].to_u32()
+        let b1: u32 = MAPPING[off + 1u64].to_u32()
+        return CharMapping { raw: (2u32 << 16u32) | (b1 << 8u32) | b0 }
+    }
+    CharMapping { raw: ((n - 1u32) << 16u32) | (m.raw & 0xFFFFu32) }
+}
+
+/// Compares the bytes of `m` against `other` with zero allocations.
+@inline(always)
+pub fn CharMapping.eq_bytes(m: CharMapping, other: [u8]) -> bool {
+    let n: u64 = (m.raw >> 16u32).to_u64()
+    if other.len() != n {
+        return false
+    }
+    if n == 0u64 {
+        return true
+    }
+    if n == 1u64 {
+        return other[0u64] == (m.raw & 0xFFu32).to_u8()
+    }
+    if n == 2u64 {
+        return other[0u64] == (m.raw & 0xFFu32).to_u8()
+            && other[1u64] == ((m.raw >> 8u32) & 0xFFu32).to_u8()
+    }
+    let off: u64 = (m.raw & 0xFFFFu32).to_u64()
+    std.bytes.eq(MAPPING[off..off + n], other)
+}
+
+/// Copies the ASCII bytes of `m` into `out[at..at + m.len()]`, returning the new
+/// write offset `at + m.len()`. Fails with `BufferTooSmall` if `out` is too short.
+@inline(always)
+@overflow(wrap)
+pub fn CharMapping.copy_into(m: CharMapping, mut out: [u8], at: u64) -> u64 fails { DeunicodeError } {
+    let n: u64 = (m.raw >> 16u32).to_u64()
+    if n > out.len() || at > out.len() - n {
+        fail DeunicodeError.buffer_too_small(out.len())
+    }
+    if n == 0u64 {
+        return at
+    }
+    if n == 1u64 {
+        out[at] = (m.raw & 0xFFu32).to_u8()
+        return at + 1u64
+    }
+    if n == 2u64 {
+        out[at] = (m.raw & 0xFFu32).to_u8()
+        out[at + 1u64] = ((m.raw >> 8u32) & 0xFFu32).to_u8()
+        return at + 2u64
+    }
+    let off: u64 = (m.raw & 0xFFFFu32).to_u64()
+    std.slice.copy_bytes(mut out[at..at + n], MAPPING[off..off + n])
+    at + n
+}
+
+/// Materializes `m` as an ASCII `str` (inline zero-heap for `len <= 23`).
+pub fn CharMapping.to_str(m: CharMapping) -> str {
+    let n: u64 = (m.raw >> 16u32).to_u64()
+    if n == 0u64 {
+        return ""
+    }
+    if n <= 2u64 {
+        let tmp: [u8; 2] = [
+            (m.raw & 0xFFu32).to_u8(),
+            ((m.raw >> 8u32) & 0xFFu32).to_u8(),
+        ]
+        return std.text.from_utf8_lossy(tmp[0u64..n])
+    }
+    let off: u64 = (m.raw & 0xFFFFu32).to_u64()
+    std.text.from_utf8_lossy(MAPPING[off..off + n])
+}
+
+/// Copy-on-write result returned by [[deunicode_with_tofu_cow]]: avoids
+/// allocating a new string when the input is already clean ASCII (`< 0x7F`).
+@derive(Eq, Show)
+pub enum DeunicodeCow {
+    /// Input needed no transliteration (`all bytes < 0x7F`); zero heap allocation.
+    Unchanged
+    /// Input contained at least one byte `>= 0x7F`; holds the transliterated ASCII string.
+    Owned(str)
+}
+
+/// Whether the input required no transliteration.
+@inline(always)
+pub fn DeunicodeCow.is_unchanged(cow: DeunicodeCow) -> bool {
+    cow is .Unchanged
+}
+
+/// Whether a new transliterated string was produced.
+@inline(always)
+pub fn DeunicodeCow.is_owned(cow: DeunicodeCow) -> bool {
+    cow is .Owned(_)
+}
+
+/// Resolves `cow` into an owned `str`, cloning `original` only when `Unchanged`.
+pub fn DeunicodeCow.into_str(move cow: DeunicodeCow, original: str) -> str {
+    match move cow {
+        .Unchanged => original.clone(),
+        .Owned(s) => s,
+    }
+}
+
+/// One step yielded by [[AsciiCharsIter]]: either a mapped ASCII transliteration
+/// (already space-trimmed per `deunicode 1.6.2` rules) or `Unmapped`.
+@derive(Copy, Eq, Hash, Show)
+pub enum AsciiChunk {
+    /// Transliterated ASCII chunk for one Unicode scalar.
+    Mapped(CharMapping)
+    /// Code point has no mapping in `deunicode 1.6.2` (caller substitutes tofu).
+    Unmapped
+}
+
+/// Zero-allocation value cursor mirroring `deunicode::AsciiCharsIter` (1-scalar
+/// lookahead for trailing-space trimming between adjacent transliterations).
+@derive(Copy, Eq, Show)
+pub struct AsciiCharsIter {
+    pos: u64
+    next_raw: u32
+    has_next: bool
+}

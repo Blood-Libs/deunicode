@@ -1,0 +1,11 @@
+/// Pure Blood zero-allocation Unicode-to-ASCII transliteration and URL slug
+/// library with 100% bit-for-bit parity against `deunicode 1.6.2` (92.4M+
+/// downloads, BSD-3-Clause) and `slug 0.1.6` (51.8M+ downloads).
+/// Zero capabilities (`caps: []`), zero `unsafe`, zero external dependencies,
+/// freestanding `wasm32-unknown-unknown` compatible.
+Package {
+    name: "deunicode"
+    version: "0.1.0"
+    src: "."
+    caps: []
+}

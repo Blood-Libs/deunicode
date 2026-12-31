@@ -1,0 +1,461 @@
+/// Zero-allocation `@budget(max_heap_allocs: 0)` proofs, `std.Tape` property
+/// tests, and zero-trap fuzz suites for `deunicode`.
+namespace deunicode
+
+// ---------------------------------------------------------------------------
+// 1. `@budget(max_heap_allocs: 0)` Zero-Allocation Proofs
+// ---------------------------------------------------------------------------
+
+@budget(max_heap_allocs: 0)
+priv fn proof_zero_alloc_deunicode_into() -> u64 fails { DeunicodeError } {
+    let dst: [u8; 256] = [0u8; 256]
+    let total: u64 = 0u64
+
+    // Pure ASCII SIMD path (32+ bytes, 16+ bytes, short)
+    let n1: u64 = deunicode_into("The quick brown fox jumps over the lazy dog 0123456789!", mut dst)?
+    assert std.bytes.eq(dst[0u64..n1], "The quick brown fox jumps over the lazy dog 0123456789!")
+    total += n1
+
+    // Latin, Cyrillic, Greek, CJK, Hangul, Emoji, Unmapped
+    let n2: u64 = deunicode_into("São Paulo — Crème brûlée — Łódź", mut dst)?
+    assert std.bytes.eq(dst[0u64..n2], "Sao Paulo -- Creme brulee -- Lodz")
+    total += n2
+
+    let n3: u64 = deunicode_into("Привет, мир! Ελλάδα 東京 한국어 🦄☣", mut dst)?
+    assert std.bytes.eq(dst[0u64..n3], "Privet, mir! Ellada Dong Jing hangugeo unicorn biohazard")
+    total += n3
+
+    // Custom tofu (empty and custom tag)
+    let n4: u64 = deunicode_with_tofu_into("北\u{E000}a\u{10FFFF}b", "", mut dst)?
+    assert std.bytes.eq(dst[0u64..n4], "Bei ab")
+    total += n4
+
+    let n5: u64 = deunicode_with_tofu_into("a\u{E000}b", "?", mut dst)?
+    assert std.bytes.eq(dst[0u64..n5], "a?b")
+    total += n5
+
+    // Error paths must also allocate zero heap bytes
+    let tiny: [u8; 2] = [0u8; 2]
+    let bad_utf8: [u8; 2] = [0xC0u8, 0xAFu8]
+    assert (try deunicode_into("abc", mut tiny)) == .Err(DeunicodeError.buffer_too_small(2u64))
+    assert (try deunicode_into(bad_utf8, mut dst)) == .Err(DeunicodeError.invalid_utf8(0u64))
+
+    total
+}
+
+@budget(max_heap_allocs: 0)
+priv fn proof_zero_alloc_slugify_into() -> u64 fails { DeunicodeError } {
+    let dst: [u8; 128] = [0u8; 128]
+    let total: u64 = 0u64
+
+    let n1: u64 = slugify_into("My Test String!!!1!1", mut dst)?
+    assert std.bytes.eq(dst[0u64..n1], "my-test-string-1-1")
+    total += n1
+
+    let n2: u64 = slugify_into("Café com Pão — São Paulo 2026!", mut dst)?
+    assert std.bytes.eq(dst[0u64..n2], "cafe-com-pao-sao-paulo-2026")
+    total += n2
+
+    let n3: u64 = slugify_into("東京タワー 🗼 a\u{E000}b", mut dst)?
+    assert std.bytes.eq(dst[0u64..n3], "dong-jing-tawa-tokyo-tower-a-b")
+    total += n3
+
+    let l3: u64 = slugify_len("東京タワー 🗼 a\u{E000}b")?
+    assert l3 == n3
+
+    let tiny: [u8; 2] = [0u8; 2]
+    assert (try slugify_into("abc", mut tiny)) == .Err(DeunicodeError.buffer_too_small(2u64))
+    total
+}
+
+@budget(max_heap_allocs: 0)
+priv fn proof_zero_alloc_char_lookup_and_iter() -> u64 fails { DeunicodeError } {
+    let dst: [u8; 64] = [0u8; 64]
+    let acc: u64 = 0u64
+
+    let .Some(m1) = deunicode_char_bytes(0x00C6u32) else { assert false; return 0u64 }
+    assert m1.eq_bytes("AE")
+    acc += m1.copy_into(mut dst, 0u64)?
+
+    let .Some(m2) = deunicode_char_bytes(0x5317u32) else { assert false; return 0u64 }
+    assert m2.eq_bytes("Bei ")
+    acc += m2.copy_into(mut dst, 0u64)?
+
+    let .Some(n3) = deunicode_char_into(0x1F984u32, mut dst)? else { assert false; return 0u64 }
+    assert std.bytes.eq(dst[0u64..n3], "unicorn ")
+    acc += n3
+
+    assert deunicode_char_bytes(0xE000u32) == .None
+    assert deunicode_char_bytes(0xD800u32) == .None
+
+    let sample: str = "☃中 国"
+    let it: AsciiCharsIter = AsciiCharsIter.new(sample)?
+    let chunks: u64 = 0u64
+    loop {
+        let step: Option<AsciiChunk> = it.next(sample)?
+        match step {
+            .None => break,
+            .Some(.Mapped(m)) => {
+                acc += m.len()
+                chunks += 1u64
+            }
+            .Some(.Unmapped) => {
+                chunks += 1u64
+            }
+        }
+    }
+    assert chunks == 4u64
+    acc
+}
+
+@budget(max_heap_allocs: 0)
+priv fn proof_zero_alloc_cow_unchanged_and_ascii_pred() -> u64 {
+    let s1: str = "Pure ASCII string longer than 32 bytes so it tests SIMD u8x32 path cleanly!"
+    assert is_pure_ascii(s1)
+    let cow: DeunicodeCow = deunicode_with_tofu_cow(s1, "[?]")
+    assert cow.is_unchanged()
+    let s2: str = "Non-ASCII café"
+    assert !is_pure_ascii(s2)
+    s1.len()
+}
+
+@budget(max_heap_allocs: 0)
+priv fn proof_zero_alloc_len_and_range() -> u64 fails { DeunicodeError } {
+    let src: str = "012345|Æneid 北亰 🦄☣ \u{E000}|6789"
+    let l1: u64 = deunicode_len(src)?
+    let l2: u64 = deunicode_with_tofu_len(src, "")?
+    assert l1 == l2 + 3u64
+    let dst: [u8; 128] = [0u8; 128]
+    let w: u64 = deunicode_with_tofu_range_into(src, 7u64, src.len() - 5u64, "", mut dst)?
+    assert std.bytes.eq(dst[0u64..w], "AEneid Bei Jing unicorn biohazard ")
+    l1 + w
+}
+
+test "budget_zero_alloc_deunicode_into" {
+    assert proof_zero_alloc_deunicode_into()? > 100u64
+}
+
+test "budget_zero_alloc_slugify_into" {
+    assert proof_zero_alloc_slugify_into()? > 50u64
+}
+
+test "budget_zero_alloc_char_lookup_and_iter" {
+    assert proof_zero_alloc_char_lookup_and_iter()? > 25u64
+}
+
+test "budget_zero_alloc_cow_unchanged_and_ascii_pred" {
+    assert proof_zero_alloc_cow_unchanged_and_ascii_pred() > 60u64
+}
+
+test "budget_zero_alloc_len_and_range" {
+    assert proof_zero_alloc_len_and_range()? > 50u64
+}
+
+// ---------------------------------------------------------------------------
+// 2. `std.Tape` Property Tests (ASCII Output, Idempotence, Slug & Lookup Laws)
+// ---------------------------------------------------------------------------
+
+priv fn push_utf8_scalar(mut b: std.bytes.Bytes, cp: u32) {
+    if cp < 0x80u32 {
+        b.push_byte(cp.to_u8())
+    } else if cp < 0x800u32 {
+        b.push_byte((0xC0u32 | (cp >> 6u32)).to_u8())
+        b.push_byte((0x80u32 | (cp & 0x3Fu32)).to_u8())
+    } else if cp < 0x10000u32 {
+        b.push_byte((0xE0u32 | (cp >> 12u32)).to_u8())
+        b.push_byte((0x80u32 | ((cp >> 6u32) & 0x3Fu32)).to_u8())
+        b.push_byte((0x80u32 | (cp & 0x3Fu32)).to_u8())
+    } else {
+        b.push_byte((0xF0u32 | (cp >> 18u32)).to_u8())
+        b.push_byte((0x80u32 | ((cp >> 12u32) & 0x3Fu32)).to_u8())
+        b.push_byte((0x80u32 | ((cp >> 6u32) & 0x3Fu32)).to_u8())
+        b.push_byte((0x80u32 | (cp & 0x3Fu32)).to_u8())
+    }
+}
+
+priv fn gen_unicode_string(mut t: std.Tape, max_chars: u64) -> str {
+    let count: u64 = t.pick(max_chars + 1u64)
+    let b: std.bytes.Bytes = std.bytes.Bytes.with_capacity(count * 3u64)
+    let i: u64 = 0u64
+    while i < count {
+        let bucket: u64 = t.pick(10u64)
+        let cp: u32 = if bucket <= 2u64 {
+            // Printable ASCII
+            (0x20u64 + t.pick(95u64)).to_u32()
+        } else if bucket == 3u64 {
+            // Control + DEL
+            if t.pick(4u64) == 0u64 { 0x7Fu32 } else { t.pick(32u64).to_u32() }
+        } else if bucket == 4u64 {
+            // Latin-1 / Latin Extended
+            (0x00A0u64 + t.pick(0x0250u64)).to_u32()
+        } else if bucket == 5u64 {
+            // Greek + Cyrillic
+            (0x0370u64 + t.pick(0x0190u64)).to_u32()
+        } else if bucket == 6u64 {
+            // CJK Unified Ideographs + Hiragana/Katakana + Hangul
+            let sub: u64 = t.pick(3u64)
+            if sub == 0u64 {
+                (0x4E00u64 + t.pick(0x1000u64)).to_u32()
+            } else if sub == 1u64 {
+                (0x3040u64 + t.pick(0x00C0u64)).to_u32()
+            } else {
+                (0xAC00u64 + t.pick(0x0800u64)).to_u32()
+            }
+        } else if bucket == 7u64 {
+            // Combining marks (Zalgo) & punctuation / both-space mappings
+            if t.pick(2u64) == 0u64 {
+                (0x0300u64 + t.pick(0x0070u64)).to_u32()
+            } else {
+                (0x2000u64 + t.pick(0x0070u64)).to_u32()
+            }
+        } else if bucket == 8u64 {
+            // Emoji & Plane 1 symbols
+            (0x1F300u64 + t.pick(0x0700u64)).to_u32()
+        } else {
+            // Unmapped PUA / high planes
+            if t.pick(2u64) == 0u64 {
+                (0xE000u64 + t.pick(0x0100u64)).to_u32()
+            } else {
+                (0x30000u64 + t.pick(0x0100u64)).to_u32()
+            }
+        }
+        push_utf8_scalar(mut b, cp)
+        i += 1u64
+    }
+    b.into_str_lossy()
+}
+
+test "property_deunicode_always_pure_ascii_and_idempotent" (seed: u64, mut t: std.Tape) {
+    let _ = seed
+    let s: str = gen_unicode_string(mut t, 48u64)
+
+    let d1: str = deunicode(s)
+    assert is_pure_ascii(d1)
+    // Idempotence: deunicode(deunicode(x)) == deunicode(x)
+    assert deunicode(d1) == d1
+
+    let d2: str = deunicode_with_tofu(s, "")
+    assert is_pure_ascii(d2)
+    assert deunicode_with_tofu(d2, "") == d2
+
+    let d3: str = deunicode_with_tofu(s, "?")
+    assert is_pure_ascii(d3)
+    assert deunicode_with_tofu(d3, "?") == d3
+}
+
+test "property_deunicode_len_and_into_exact_agreement" (seed: u64, mut t: std.Tape) {
+    let _ = seed
+    let s: str = gen_unicode_string(mut t, 48u64)
+    let owned: str = deunicode(s)
+    let exact_len: u64 = deunicode_len(s)?
+    assert exact_len == owned.len()
+
+    let buf: Vec<u8> = Vec.filled<u8>(exact_len, 0u8)
+    let w: u64 = deunicode_into(s, mut buf.slice_mut(0u64, exact_len))?
+    assert w == exact_len
+    assert std.bytes.eq(buf.view_of(), owned)
+
+    if exact_len > 0u64 {
+        let short_buf: Vec<u8> = Vec.filled<u8>(exact_len - 1u64, 0u8)
+        let r: Result<u64, DeunicodeError> = try deunicode_into(s, mut short_buf.slice_mut(0u64, exact_len - 1u64))
+        assert r == .Err(DeunicodeError.buffer_too_small(exact_len - 1u64))
+    }
+}
+
+test "property_slugify_invariants_and_idempotence" (seed: u64, mut t: std.Tape) {
+    let _ = seed
+    let s: str = gen_unicode_string(mut t, 48u64)
+    let sl: str = slugify(s)
+    let sl_bytes: [u8] = sl
+    let n: u64 = sl_bytes.len()
+
+    // Exact length & into agreement
+    assert slugify_len(s)? == n
+    let buf: Vec<u8> = Vec.filled<u8>(n, 0u8)
+    let w: u64 = slugify_into(s, mut buf.slice_mut(0u64, n))?
+    assert w == n && std.bytes.eq(buf.view_of(), sl)
+
+    // Strict [a-z0-9-] alphabet, no leading/trailing '-', no "--"
+    if n > 0u64 {
+        assert sl_bytes[0u64] != 0x2Du8
+        assert sl_bytes[n - 1u64] != 0x2Du8
+    }
+    let prev_dash: bool = false
+    let i: u64 = 0u64
+    while i < n {
+        let b: u8 = sl_bytes[i]
+        let ok: bool = (b >= 0x61u8 && b <= 0x7Au8)
+            || (b >= 0x30u8 && b <= 0x39u8)
+            || b == 0x2Du8
+        assert ok
+        if b == 0x2Du8 {
+            assert !prev_dash
+            prev_dash = true
+        } else {
+            prev_dash = false
+        }
+        i += 1u64
+    }
+
+    // Idempotence: slugify(slugify(x)) == slugify(x)
+    assert slugify(sl) == sl
+}
+
+test "property_char_lookup_consistency_across_all_unicode_planes" (seed: u64, mut t: std.Tape) {
+    let _ = seed
+    let bucket: u64 = t.pick(5u64)
+    let cp: u32 = if bucket == 0u64 {
+        t.pick(0x0500u64).to_u32()
+    } else if bucket == 1u64 {
+        t.pick(0x10000u64).to_u32()
+    } else if bucket == 2u64 {
+        (0x10000u64 + t.pick(0x13000u64)).to_u32()
+    } else if bucket == 3u64 {
+        (0xD800u64 + t.pick(0x0800u64)).to_u32()
+    } else {
+        t.pick(0x120000u64).to_u32()
+    }
+
+    let opt_m: Option<CharMapping> = deunicode_char_bytes(cp)
+    let opt_s: Option<str> = deunicode_char(cp)
+    let dst: [u8; 64] = [0u8; 64]
+    let opt_n: Option<u64> = deunicode_char_into(cp, mut dst)?
+
+    if (cp >= 0xD800u32 && cp <= 0xDFFFu32) || cp >= 0x222DEu32 {
+        assert opt_m == .None && opt_s == .None && opt_n == .None
+        return
+    }
+
+    match opt_m {
+        .None => {
+            assert opt_s == .None && opt_n == .None
+        }
+        .Some(m) => {
+            let .Some(s) = opt_s else { assert false; return }
+            let .Some(n) = opt_n else { assert false; return }
+            assert m.len() == n && s.len() == n
+            assert is_pure_ascii(s)
+            assert m.eq_bytes(s)
+            assert std.bytes.eq(dst[0u64..n], s)
+        }
+    }
+}
+
+test "property_ascii_chars_iter_matches_deunicode_after_non_ascii" (seed: u64, mut t: std.Tape) {
+    let _ = seed
+    // Prefix with a non-ASCII char so leading < 0x7F preservation matches AsciiCharsIter directly
+    let body: str = gen_unicode_string(mut t, 24u64)
+    let s: str = "北$body"
+
+    let out: std.bytes.Bytes = std.bytes.Bytes.with_capacity(s.len() * 4u64)
+    let it: AsciiCharsIter = AsciiCharsIter.new(s)?
+    let tmp: [u8; 64] = [0u8; 64]
+    loop {
+        let step: Option<AsciiChunk> = it.next(s)?
+        match step {
+            .None => break,
+            .Some(.Mapped(m)) => {
+                let n: u64 = m.copy_into(mut tmp, 0u64)?
+                out.push_bytes(tmp[0u64..n])
+            }
+            .Some(.Unmapped) => {
+                out.push_str("[?]")
+            }
+        }
+    }
+    assert std.bytes.eq(out.view_of(), deunicode(s))
+}
+
+test "property_cow_matches_deunicode_with_tofu" (seed: u64, mut t: std.Tape) {
+    let _ = seed
+    let s: str = gen_unicode_string(mut t, 40u64)
+    let cow: DeunicodeCow = deunicode_with_tofu_cow(s, "?")
+    let direct: str = deunicode_with_tofu(s, "?")
+    assert cow.into_str(s) == direct
+}
+
+// ---------------------------------------------------------------------------
+// 3. Zero-Trap Fuzz Tests (Arbitrary Raw Bytes & Truncated/Mutated UTF-8)
+// ---------------------------------------------------------------------------
+
+test "fuzz_arbitrary_raw_bytes_zero_traps" (seed: u64, mut t: std.Tape) {
+    let _ = seed
+    let len: u64 = t.pick(64u64)
+    let raw: Vec<u8> = Vec.with_capacity(len)
+    let i: u64 = 0u64
+    while i < len {
+        raw.push(t.pick(256u64).to_u8())
+        i += 1u64
+    }
+    let sl: [u8] = raw.view_of()
+    let out: [u8; 512] = [0u8; 512]
+
+    let r_len: Result<u64, DeunicodeError> = try deunicode_len(sl)
+    let r_into: Result<u64, DeunicodeError> = try deunicode_into(sl, mut out)
+    let r_slug_len: Result<u64, DeunicodeError> = try slugify_len(sl)
+    let r_slug: Result<u64, DeunicodeError> = try slugify_into(sl, mut out)
+
+    // Validity consistency between std.bytes.is_valid_utf8 and our decoders
+    let valid: bool = std.bytes.is_valid_utf8(sl)
+    if valid {
+        assert r_len is .Ok(_)
+        assert r_slug_len is .Ok(_)
+        if r_into is .Ok(w) {
+            assert is_pure_ascii(out[0u64..w])
+        }
+        if r_slug is .Ok(ws) {
+            assert is_pure_ascii(out[0u64..ws])
+        }
+    } else {
+        assert r_len is .Err(DeunicodeError { kind: .InvalidUtf8, .. })
+        assert r_slug_len is .Err(DeunicodeError { kind: .InvalidUtf8, .. })
+        assert r_into is .Err(_)
+        assert r_slug is .Err(_)
+    }
+}
+
+test "fuzz_random_output_buffer_capacities_zero_traps" (seed: u64, mut t: std.Tape) {
+    let _ = seed
+    let s: str = gen_unicode_string(mut t, 32u64)
+    let cap: u64 = t.pick(80u64)
+    let out: Vec<u8> = Vec.filled<u8>(cap, 0u8)
+
+    let want_d: u64 = deunicode_len(s)?
+    let rd: Result<u64, DeunicodeError> = try deunicode_into(s, mut out.slice_mut(0u64, cap))
+    if cap >= want_d {
+        assert rd == .Ok(want_d)
+        assert is_pure_ascii(out.view_of()[0u64..want_d])
+    } else {
+        assert rd == .Err(DeunicodeError.buffer_too_small(cap))
+    }
+
+    let want_s: u64 = slugify_len(s)?
+    let rs: Result<u64, DeunicodeError> = try slugify_into(s, mut out.slice_mut(0u64, cap))
+    if cap >= want_s {
+        assert rs == .Ok(want_s)
+    } else {
+        assert rs == .Err(DeunicodeError.buffer_too_small(cap))
+    }
+}
+
+test "fuzz_mutated_and_truncated_utf8_zero_traps" (seed: u64, mut t: std.Tape) {
+    let _ = seed
+    let s: str = gen_unicode_string(mut t, 24u64)
+    let raw: Vec<u8> = std.bytes.of_str(s)
+    let n: u64 = raw.len()
+    let cut: u64 = if n == 0u64 {
+        0u64
+    } else {
+        let idx: u64 = t.pick(n)
+        raw[idx] = t.pick(256u64).to_u8()
+        t.pick(n + 1u64)
+    }
+    let sub: [u8] = raw.view_of()[0u64..cut]
+    let out: [u8; 512] = [0u8; 512]
+    let r1: Result<u64, DeunicodeError> = try deunicode_into(sub, mut out)
+    let r2: Result<u64, DeunicodeError> = try slugify_into(sub, mut out)
+    let valid: bool = std.bytes.is_valid_utf8(sub)
+    let both_err: bool = (r1 is .Err(_)) && (r2 is .Err(_))
+    assert valid || both_err
+    assert cut <= n
+}

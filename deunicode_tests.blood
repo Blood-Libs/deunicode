@@ -1,0 +1,702 @@
+/// Unit, regression, and upstream parity tests for `deunicode` (`deunicode 1.6.2`
+/// + `slug 0.1.6`).
+namespace deunicode
+
+priv fn assert_deunicode_eq(input: str, expected: str) fails { DeunicodeError } {
+    assert deunicode(input) == expected
+    assert to_ascii_lossy(input) == expected
+    let want_len: u64 = deunicode_len(input)?
+    assert want_len == expected.len()
+    let buf: Vec<u8> = Vec.filled<u8>(want_len + 8u64, 0u8)
+    let written: u64 = deunicode_into(input, mut buf.slice_mut(0u64, want_len + 8u64))?
+    assert written == want_len
+    assert std.bytes.eq(buf.view_of()[0u64..written], expected)
+    // Exact-fit buffer must succeed without trailing-space overflow!
+    if want_len > 0u64 {
+        let exact: Vec<u8> = Vec.filled<u8>(want_len, 0u8)
+        let ew: u64 = deunicode_into(input, mut exact.slice_mut(0u64, want_len))?
+        assert ew == want_len
+        assert std.bytes.eq(exact.view_of(), expected)
+    }
+}
+
+priv fn assert_tofu_eq(input: str, tofu: str, expected: str) fails { DeunicodeError } {
+    assert deunicode_with_tofu(input, tofu) == expected
+    let want_len: u64 = deunicode_with_tofu_len(input, tofu)?
+    assert want_len == expected.len()
+    let buf: Vec<u8> = Vec.filled<u8>(want_len + 8u64, 0u8)
+    let written: u64 = deunicode_with_tofu_into(input, tofu, mut buf.slice_mut(0u64, want_len + 8u64))?
+    assert written == want_len
+    assert std.bytes.eq(buf.view_of()[0u64..written], expected)
+}
+
+priv fn assert_slug_eq(input: str, expected: str) fails { DeunicodeError } {
+    assert slugify(input) == expected
+    let want_len: u64 = slugify_len(input)?
+    assert want_len == expected.len()
+    let buf: Vec<u8> = Vec.filled<u8>(want_len + 8u64, 0u8)
+    let written: u64 = slugify_into(input, mut buf.slice_mut(0u64, want_len + 8u64))?
+    assert written == want_len
+    assert std.bytes.eq(buf.view_of()[0u64..written], expected)
+    // Exact-fit buffer must succeed even when input has trailing separators!
+    if want_len > 0u64 {
+        let exact: Vec<u8> = Vec.filled<u8>(want_len, 0u8)
+        let ew: u64 = slugify_into(input, mut exact.slice_mut(0u64, want_len))?
+        assert ew == want_len
+        assert std.bytes.eq(exact.view_of(), expected)
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 1. Upstream `deunicode 1.6.2` Doc Examples & Core Tests
+// ---------------------------------------------------------------------------
+
+test "upstream_doc_examples" {
+    assert_deunicode_eq("Æneid", "AEneid")?
+    assert_deunicode_eq("étude", "etude")?
+    assert_deunicode_eq("北亰", "Bei Jing")?
+    assert_deunicode_eq("ᔕᓇᓇ", "shanana")?
+    assert_deunicode_eq("げんまい茶", "genmaiCha")?
+    assert_deunicode_eq("🦄☣", "unicorn biohazard")?
+    assert_deunicode_eq("…", "...")?
+    assert_deunicode_eq("🐶", "dog")?
+}
+
+test "upstream_iter_test_exact_chunks" {
+    // Ported verbatim from `deunicode 1.6.2` src/lib.rs `fn iter_test()`
+    let s1: str = "🄏中国"
+    let it1: AsciiCharsIter = AsciiCharsIter.new(s1)?
+    let out1: Vec<str> = []
+    loop {
+        let step: Option<AsciiChunk> = it1.next(s1)?
+        match step {
+            .None => break,
+            .Some(.Mapped(m)) => out1.push(m.to_str()),
+            .Some(.Unmapped) => (),
+        }
+    }
+    assert out1.len() == 3u64
+    assert out1[0u64] == "NonCommercial"
+    assert out1[1u64] == "Zhong "
+    assert out1[2u64] == "Guo"
+
+    let s2: str = "中国x🅶"
+    let it2: AsciiCharsIter = AsciiCharsIter.new(s2)?
+    let out2: Vec<str> = []
+    loop {
+        let step: Option<AsciiChunk> = it2.next(s2)?
+        match step {
+            .None => break,
+            .Some(.Mapped(m)) => out2.push(m.to_str()),
+            .Some(.Unmapped) => (),
+        }
+    }
+    assert out2.len() == 4u64
+    assert out2[0u64] == "Zhong "
+    assert out2[1u64] == "Guo "
+    assert out2[2u64] == "x"
+    assert out2[3u64] == "G"
+
+    let s3: str = "☃中 国"
+    let it3: AsciiCharsIter = AsciiCharsIter.new(s3)?
+    let out3: Vec<str> = []
+    loop {
+        let step: Option<AsciiChunk> = it3.next(s3)?
+        match step {
+            .None => break,
+            .Some(.Mapped(m)) => out3.push(m.to_str()),
+            .Some(.Unmapped) => (),
+        }
+    }
+    assert out3.len() == 4u64
+    assert out3[0u64] == "snowman "
+    assert out3[1u64] == "Zhong"
+    assert out3[2u64] == " "
+    assert out3[3u64] == "Guo"
+}
+
+test "upstream_zalgo_combining_marks" {
+    // Ported verbatim from `deunicode 1.6.2` src/lib.rs `fn zalgo()`
+    let z: str = "h̵̡̢̛̻̬͔̦͓̥̞̳͇̭̣̪̰̞̲̩̭̤͚͖͓̰̭̝̬̖̭͇͇̰͇͓̠͑͆͐͛̏͒͆̊́̊̂̉̉̈́̿̆̾̌̀͒͌́͗͋͜͝͝͝ͅĕ̷̡̧̡̧̜̮͙̗͙͕͖̩͈͙̞̞̭͙̯͖̰͖̙̹͖͚̦̬̄̀̓̈́͗̆̓̽͛̀͛̄͂̉͒̓̐̃̑́͊̀͋͊͗́̈́͑͗̐̔̈͊͋̓͊̓́̏̍̍̓͘̕͝͝͠ͅl̶̠̮̺̦̩͓̣̪͚͌̊̈́̀̄̈́̉͗̀̏͋̆̈̈́̉̋̊̉̉̌̈́̚̕͠͠l̴̨̡͍͇̝̟̩̙̤̰̬̬͖͙̺̟̯͓̥̯͔̤̠̻̤̮̘̋͑̑̿͗͂̃̓̓̉͒̑͜͠ͅo̸̢̧̨̜͉̜͓͙̰̳̙̖̰͇̺͈̝̬̩̫͛̅̍͌̎̅̿̂̚̕͜ ̵̛̗͍̊̈͋̀̊͒̄̔̔͋͋̆͋̅̀͂͂̍́̀̈́̈́͂̂̂̆̅͗̄̈́̀̈́̅̒̈̋͊̍̈́͂̑̓̽̂̂̓̚̕̚̕̚͠͝w̷̨͍͖̗͔͖͎̩̠̜͖̞͍̘̤͕̮̥̭͛̆̎̋̄͒̓̈́͆̀̆̚ǫ̷̢̢̧̧̨̧̧̨̢̼̮̺̬͇͓̪̯͖̥͙̠͍̭̩̰͎̘̺̝̲̖̮̞̝̠̠͎̻̠͙̫͙̞̫̭͖̱͉̱̮̌͑̈̅̈́̊̓͌̇͌̏̾̆͗̉͊̐̈́̾́̔̆͐́͘͜͜͝ͅŗ̵̡̛̛̟̭͉̰̮̺̜̼̰̟̲͖͔͕̰͕͇̪̲̫̬͚̱̮͎̭̩̩̉̇̉̀̉͑̔͋͆͌͜͠ļ̴̢̨̢̛͙̳̮̠͔͇͈̟͇̦̯͖̖͚̺̤͈̻͔̤̤̪̫͔͕̻̟̥̤̩͚̟̳͔̘̤͈͍͍̯̻̙̺̪̄̈́́͊̋̊́̅͛̉̊̉̅̋̆̔͑̈́͋̑͂̍̌̓̾̆̕̕͝ͅḏ̶̡̨̢̡̛̙͕̘̜͚̺̬̭̜͖͎͚̹̖͈̖̤͎̙̫͎̜̩̰̬̪̣̎͛̓̏̃͊̈́̽̆̒̈́̎̄̍́͘̚̚͝͠͠ͅ!̶̨̨̨̛̛̟̳̼̘͎͔̜͎͚̖̮̰͕̞̦̩̗̫̠͔͕͎͎͎̦̬̫̩̰̲̈́͋̽̀̒͆̄̑̐̀̐̋͆̈́̊̽̊̅̊̀͆͆͑̈͋̌͆͑̂̊͑̚͝͝ͅͅͅ"
+    assert_tofu_eq(z, "", "hello world!")?
+    assert_slug_eq(z, "hello-world")?
+}
+
+// ---------------------------------------------------------------------------
+// 2. Latin, European, Polish, Turkish, Vietnamese & Nordic
+// ---------------------------------------------------------------------------
+
+test "latin_portuguese_french_german_spanish" {
+    assert_deunicode_eq("über", "uber")?
+    assert_deunicode_eq("café", "cafe")?
+    assert_deunicode_eq("São Paulo", "Sao Paulo")?
+    assert_deunicode_eq("naïve façade résumé", "naive facade resume")?
+    assert_deunicode_eq("Crème brûlée à la française", "Creme brulee a la francaise")?
+    assert_deunicode_eq("Straße Größe Fußball", "Strasse Grosse Fussball")?
+    assert_deunicode_eq("España niño pingüino", "Espana nino pinguino")?
+}
+
+test "latin_polish_turkish_vietnamese_nordic" {
+    assert_deunicode_eq("Łódź & Gdańsk — Żółć", "Lodz & Gdansk -- Zolc")?
+    assert_deunicode_eq("İstanbul Şehir Ğüneş", "Istanbul Sehir Gunes")?
+    assert_deunicode_eq("Tiếng Việt Nam", "Tieng Viet Nam")?
+    assert_deunicode_eq("ÆØÅæøåÞþÐð", "AEOAaeoaThthDd")?
+}
+
+// ---------------------------------------------------------------------------
+// 3. Cyrillic, Greek, Arabic, Hebrew, Thai & Devanagari
+// ---------------------------------------------------------------------------
+
+test "cyrillic_russian" {
+    assert_deunicode_eq("Привет, мир!", "Privet, mir!")?
+    assert_deunicode_eq("Москва и Санкт-Петербург", "Moskva i Sankt-Peterburg")?
+}
+
+test "greek_modern" {
+    assert_deunicode_eq("Ελλάδα Αθήνα Θεσσαλονίκη", "Ellada Athena Thessalonike")?
+}
+
+test "arabic_hebrew_thai_devanagari" {
+    assert_deunicode_eq("مرحبا بالعالم", "mrHb bl`lm")?
+    assert_deunicode_eq("שלום עולם", "shlvm `vlm")?
+    assert_deunicode_eq("ประเทศไทย", "praethsaithy")?
+    assert_deunicode_eq("हिन्दी भारत", "hindii bhaart")?
+}
+
+// ---------------------------------------------------------------------------
+// 4. CJK (Chinese, Japanese, Korean)
+// ---------------------------------------------------------------------------
+
+test "cjk_chinese_japanese_korean" {
+    assert_deunicode_eq("東京", "Dong Jing")?
+    assert_deunicode_eq("北亰", "Bei Jing")?
+    assert_deunicode_eq("한국어", "hangugeo")?
+    assert_deunicode_eq("서울특별시", "seoulteugbyeolsi")?
+    assert_deunicode_eq("東京タワー 🗼", "Dong Jing tawa tokyo tower")?
+}
+
+// ---------------------------------------------------------------------------
+// 5. Symbols, Currencies, Fractions & Emoji (BMP + SMP)
+// ---------------------------------------------------------------------------
+
+test "symbols_fractions_currencies" {
+    assert_deunicode_eq("①②③ ½ ¾ € £ ¥ © ® ™", "123 1/2 3/4 EUR PS Y= (c) (r) tm")?
+}
+
+test "emojis_smp_plane1" {
+    assert_deunicode_eq("🚀🔥💯✨", "rocket fire 100 sparkles")?
+    assert_deunicode_eq("🦄☣", "unicorn biohazard")?
+    assert_deunicode_eq("🄏中国", "NonCommercialZhong Guo")?
+    assert_deunicode_eq("中国x🅶", "Zhong Guo xG")?
+}
+
+// ---------------------------------------------------------------------------
+// 6. Custom Tofu & Unmapped Code Points (PUA, SMP, SIP, Max Scalar)
+// ---------------------------------------------------------------------------
+
+test "custom_tofu_default_empty_question_fffd" {
+    let pua: str = "a\u{E000}b"
+    assert_deunicode_eq(pua, "a[?]b")?
+    assert_tofu_eq(pua, "", "ab")?
+    assert_tofu_eq(pua, "?", "a?b")?
+    assert_tofu_eq(pua, "<UNK>", "a<UNK>b")?
+    assert_tofu_eq("\u{E000}\u{F8FF}\u{10FFFF}", "_", "___")?
+    // Non-BMP unmapped beyond MAX_MAPPED_CP (0x222DE, 0x30000, 0x10FFFF)
+    assert_deunicode_eq("\u{222DE}\u{30000}\u{10FFFF}", "[?][?][?]")?
+    assert_tofu_eq("\u{222DE}\u{30000}\u{10FFFF}", "", "")?
+}
+
+test "max_mapped_codepoint_boundary" {
+    // 0x222DD is the highest mapped code point in deunicode 1.6.2; 0x222DE is unmapped
+    assert deunicode_char(0x222DDu32).is_some()
+    assert deunicode_char(0x222DEu32) == .None
+    assert deunicode_char(0x10FFFFu32) == .None
+    assert deunicode_char(0x110000u32) == .None
+}
+
+// ---------------------------------------------------------------------------
+// 7. Trailing-Space Trimming & Control/DEL Edge Cases (Exact 1.6.2 Parity!)
+// ---------------------------------------------------------------------------
+
+test "trailing_space_trimming_rules" {
+    // End of string trims trailing space of multi-byte mapping
+    assert_deunicode_eq("北", "Bei")?
+    // Followed by ASCII space trims trailing space (no double space)
+    assert_deunicode_eq("北 ", "Bei ")?
+    // Followed by NBSP (maps to " ") trims trailing space
+    assert_deunicode_eq("北\u{00A0}", "Bei ")?
+    // Followed by unmapped (tofu) DOES NOT trim trailing space even when tofu is ""
+    assert_deunicode_eq("北\u{E000}", "Bei [?]")?
+    assert_tofu_eq("北\u{E000}", "", "Bei ")?
+    // Followed by empty mapping (control char \n after non-ASCII) DOES NOT trim trailing space
+    assert_deunicode_eq("北\n", "Bei ")?
+    assert_deunicode_eq("北\nb", "Bei b")?
+    // Mixed emoji + CJK + space
+    assert_deunicode_eq("☃中 国", "snowman Zhong Guo")?
+}
+
+test "both_leading_and_trailing_space_mappings" {
+    // U+0964 maps to " / " (both leading and trailing space)
+    assert deunicode_char(0x0964u32) == .Some(" / ")
+    assert_deunicode_eq("\u{0964}", " /")?
+    assert_deunicode_eq("\u{0964}\u{0964}", " / /")?
+    assert_deunicode_eq("a\u{0964}b", "a / b")?
+    assert_deunicode_eq("\u{0964} ", " / ")?
+}
+
+test "control_chars_and_del_prefix_vs_post_non_ascii" {
+    // Leading < 0x7F prefix is preserved verbatim (matches deunicode_with_tofu_cow 1.6.2)
+    assert_deunicode_eq("a\nb", "a\nb")?
+    assert_deunicode_eq("a\tb\rc", "a\tb\rc")?
+    assert_deunicode_eq("a\nbé", "a\nbe")?
+    // After first byte >= 0x7F, controls (0x00..=0x1F) and DEL (0x7F) map to ""
+    assert_deunicode_eq("é\nb", "eb")?
+    assert_deunicode_eq("a\x7Fb", "ab")?
+    assert_deunicode_eq("\x7F\x7F\x7F", "")?
+    // Line/paragraph separators U+2028 / U+2029 map to "\n" / "\n\n"
+    assert_deunicode_eq("\u{2028}", "\n")?
+    assert_deunicode_eq("\u{2029}", "\n\n")?
+}
+
+test "exact_fit_zero_len_output_from_del_only" {
+    let empty_buf: [u8; 0] = []
+    let w: u64 = deunicode_into("\x7F\x7F\x7F", mut empty_buf)?
+    assert w == 0u64
+    let w2: u64 = deunicode_with_tofu_into("\u{E000}\u{F8FF}", "", mut empty_buf)?
+    assert w2 == 0u64
+}
+
+// ---------------------------------------------------------------------------
+// 8. Pure ASCII SIMD Prefix & Interior Printable ASCII Run Boundaries
+// ---------------------------------------------------------------------------
+
+test "simd_ascii_prefix_lengths_0_to_130" {
+    // Exercises scalar tail (<16), u8x16 (16..31), u8x32 (32..63, 64..128)
+    let lens: [u64; 14] = [
+        0u64, 1u64, 7u64, 15u64, 16u64, 17u64, 31u64, 32u64, 33u64, 47u64, 48u64, 63u64, 64u64, 130u64,
+    ]
+    let k: u64 = 0u64
+    while k < 14u64 {
+        let len: u64 = lens[k]
+        let b: std.bytes.Bytes = std.bytes.Bytes.with_capacity(len)
+        let i: u64 = 0u64
+        while i < len {
+            b.push_byte((0x41u64 + (i % 26u64)).to_u8())
+            i += 1u64
+        }
+        let s: str = b.into_str_lossy()
+        assert is_pure_ascii(s)
+        assert_deunicode_eq(s, s)?
+        assert deunicode_with_tofu_cow(s, "[?]").is_unchanged()
+        k += 1u64
+    }
+}
+
+test "simd_prefix_with_non_ascii_at_every_lane_0_to_40" {
+    // Non-ASCII byte placed at every offset 0..=40 inside a 72-byte string
+    let pos: u64 = 0u64
+    while pos <= 40u64 {
+        let inp: std.bytes.Bytes = std.bytes.Bytes.with_capacity(80u64)
+        let exp: std.bytes.Bytes = std.bytes.Bytes.with_capacity(80u64)
+        let i: u64 = 0u64
+        while i < pos {
+            inp.push_byte(0x61u8) // 'a'
+            exp.push_byte(0x61u8)
+            i += 1u64
+        }
+        inp.push_str("é")
+        exp.push_byte(0x65u8) // 'e'
+        let j: u64 = 0u64
+        while j < 36u64 {
+            inp.push_byte(0x62u8) // 'b' (also exercises interior 16-byte SIMD run!)
+            exp.push_byte(0x62u8)
+            j += 1u64
+        }
+        assert_deunicode_eq(inp.into_str_lossy(), exp.into_str_lossy())?
+        pos += 1u64
+    }
+}
+
+test "interior_simd_printable_run_interrupted_by_control_and_del" {
+    // Long ASCII run after non-ASCII containing embedded \t, \n, \x7F and trailing non-ASCII
+    let s: str = "é0123456789abcdef0123456789abcdef\tXYZ\x7F0123456789abcdefü"
+    let exp: str = "e0123456789abcdef0123456789abcdefXYZ0123456789abcdefu"
+    assert_deunicode_eq(s, exp)?
+}
+
+// ---------------------------------------------------------------------------
+// 9. Long Strings (> 256 bytes, Heap Path for `deunicode` & `slugify`)
+// ---------------------------------------------------------------------------
+
+test "long_multilingual_string_above_stack_scratch" {
+    let inp: std.bytes.Bytes = std.bytes.Bytes.with_capacity(600u64)
+    let exp: std.bytes.Bytes = std.bytes.Bytes.with_capacity(600u64)
+    let r: u64 = 0u64
+    while r < 20u64 {
+        inp.push_str("Café São Paulo 東京 Привет ")
+        exp.push_str("Cafe Sao Paulo Dong Jing Privet ")
+        r += 1u64
+    }
+    let s: str = inp.into_str_lossy()
+    let e: str = exp.into_str_lossy()
+    assert s.len() > 500u64
+    assert_deunicode_eq(s, e)?
+    let sl: str = slugify(s)
+    assert sl.len() > 400u64
+    assert sl.starts_with("cafe-sao-paulo-dong-jing-privet-")
+    assert sl.ends_with("-cafe-sao-paulo-dong-jing-privet")
+}
+
+// ---------------------------------------------------------------------------
+// 10. Single-Character API & `CharMapping` Methods
+// ---------------------------------------------------------------------------
+
+test "deunicode_char_api_and_char_mapping_methods" {
+    assert deunicode_char(0x0041u32) == .Some("A")
+    assert deunicode_char(0x0020u32) == .Some(" ")
+    assert deunicode_char(0x0000u32) == .Some("")
+    assert deunicode_char(0x000Au32) == .Some("")
+    assert deunicode_char(0x007Fu32) == .Some("")
+    assert deunicode_char(0x00C6u32) == .Some("AE")      // 'Æ'
+    assert deunicode_char(0x5317u32) == .Some("Bei ")    // '北'
+    assert deunicode_char(0x1F984u32) == .Some("unicorn ") // '🦄'
+    assert deunicode_char(0xE000u32) == .None
+    assert deunicode_char(0xD800u32) == .None            // UTF-16 high surrogate
+    assert deunicode_char(0xDFFFu32) == .None            // UTF-16 low surrogate
+    assert deunicode_char(0x110000u32) == .None          // > U+10FFFF
+
+    // `std.text.Char` convenience overload
+    assert deunicode_scalar(std.text.Char(0x00E9u32)) == .Some("e")
+    assert deunicode_scalar(std.text.Char(0x5317u32)) == .Some("Bei ")
+
+    // `CharMapping` zero-alloc methods across len 0, 1, 2, >=3
+    let .Some(m0) = deunicode_char_bytes(0x000Au32) else { assert false; return }
+    assert m0.len() == 0u64 && m0.is_empty() && m0.first_byte() == .None && m0.last_byte() == .None
+    assert m0.eq_bytes("") && !m0.eq_bytes("a") && m0.to_str() == ""
+
+    let .Some(m1) = deunicode_char_mapping(0x00E9u32) else { assert false; return }
+    assert m1.len() == 1u64 && !m1.is_empty() && m1.byte(0u64) == 0x65u8
+    assert m1.first_byte() == .Some(0x65u8) && m1.last_byte() == .Some(0x65u8)
+    assert m1.eq_bytes("e") && !m1.eq_bytes("ee") && m1.to_str() == "e"
+
+    let .Some(m2) = deunicode_char_bytes(0x00C6u32) else { assert false; return }
+    assert m2.len() == 2u64 && m2.byte(0u64) == 0x41u8 && m2.byte(1u64) == 0x45u8
+    assert m2.first_byte() == .Some(0x41u8) && m2.last_byte() == .Some(0x45u8)
+    assert m2.eq_bytes("AE") && !m2.eq_bytes("A") && m2.to_str() == "AE"
+
+    let .Some(m4) = deunicode_char_bytes(0x5317u32) else { assert false; return }
+    assert m4.len() == 4u64 && m4.byte(0u64) == 0x42u8 && m4.byte(3u64) == 0x20u8
+    assert m4.first_byte() == .Some(0x42u8) && m4.last_byte() == .Some(0x20u8)
+    assert m4.eq_bytes("Bei ") && m4.to_str() == "Bei "
+
+    // `deunicode_char_into`
+    let buf: [u8; 16] = [0u8; 16]
+    let .Some(n) = deunicode_char_into(0x1F984u32, mut buf)? else { assert false; return }
+    assert n == 8u64 && std.bytes.eq(buf[0u64..n], "unicorn ")
+    assert deunicode_char_into(0xE000u32, mut buf)? == .None
+}
+
+test "deunicode_char_long_emoji_above_23_bytes" {
+    // Check emojis with long ASCII names (> 23 bytes, heap path of CharMapping.to_str)
+    let found_long: bool = false
+    let cp: u32 = 0x1F300u32
+    while cp < 0x1FA00u32 {
+        if deunicode_char_bytes(cp) is .Some(m) {
+            if m.len() > 23u64 {
+                let s: str = m.to_str()
+                assert s.len() == m.len()
+                assert is_pure_ascii(s)
+                assert m.eq_bytes(s)
+                found_long = true
+                break
+            }
+        }
+        cp += 1u32
+    }
+    assert found_long
+}
+
+// ---------------------------------------------------------------------------
+// 11. `DeunicodeCow` & `is_pure_ascii`
+// ---------------------------------------------------------------------------
+
+test "deunicode_with_tofu_cow_behavior" {
+    let c1: DeunicodeCow = deunicode_with_tofu_cow("Hello, World 123\n\t!", "[?]")
+    assert c1.is_unchanged() && !c1.is_owned()
+    assert c1.into_str("Hello, World 123\n\t!") == "Hello, World 123\n\t!"
+
+    let c2: DeunicodeCow = deunicode_with_tofu_cow("Café", "[?]")
+    assert c2.is_owned() && !c2.is_unchanged()
+    assert c2.into_str("Café") == "Cafe"
+
+    // DEL (0x7F) triggers Owned because 0x7F is stripped
+    let c3: DeunicodeCow = deunicode_with_tofu_cow("a\x7Fb", "[?]")
+    assert c3.is_owned()
+    assert c3.into_str("a\x7Fb") == "ab"
+}
+
+test "is_pure_ascii_checks" {
+    assert is_pure_ascii("")
+    assert is_pure_ascii("hello world 0123456789 \x00\x7F")
+    assert !is_pure_ascii("café")
+    assert !is_pure_ascii(b"abc\x80def")
+    assert !is_pure_ascii("🦄")
+}
+
+// ---------------------------------------------------------------------------
+// 12. `slugify` Parity vs `slug 0.1.6`
+// ---------------------------------------------------------------------------
+
+test "slug_upstream_doc_examples" {
+    assert_slug_eq("My Test String!!!1!1", "my-test-string-1-1")?
+    assert_slug_eq("test\nit   now!", "test-it-now")?
+    assert_slug_eq("  --test_-_cool", "test-cool")?
+    assert_slug_eq("Æúű--cool?", "aeuu-cool")?
+    assert_slug_eq("You & Me", "you-me")?
+    assert_slug_eq("user@example.com", "user-example-com")?
+}
+
+test "slug_multilingual_and_emoji" {
+    assert_slug_eq("Café com Pão — São Paulo 2026!", "cafe-com-pao-sao-paulo-2026")?
+    assert_slug_eq("Привет мир 123", "privet-mir-123")?
+    assert_slug_eq("Ελλάδα Αθήνα", "ellada-athena")?
+    assert_slug_eq("東京タワー 🗼", "dong-jing-tawa-tokyo-tower")?
+    assert_slug_eq("한국어 서울", "hangugeo-seoul")?
+    assert_slug_eq("🦄☣", "unicorn-biohazard")?
+    assert_slug_eq("Łódź & Gdańsk — Żółć", "lodz-gdansk-zolc")?
+}
+
+test "slug_empty_unmapped_and_separators" {
+    assert_slug_eq("", "")?
+    assert_slug_eq("   ---   ", "")?
+    assert_slug_eq("…", "")?
+    assert_slug_eq("\u{E000}", "")?
+    // Unmapped char inside word becomes separator '-' (matches slug 0.1.6 `unwrap_or("-")`)
+    assert_slug_eq("a\u{E000}b", "a-b")?
+    assert_slug_eq("\u{E000}a\u{E000}\u{F8FF}b\u{10FFFF}", "a-b")?
+    // Combining marks mapping to "" do NOT insert dashes
+    assert_slug_eq("a\u{0301}b", "ab")?
+    // Trailing separators with exact-size buffer
+    let exact: [u8; 3] = [0u8; 3]
+    let w: u64 = slugify_into("abc!!!---   ", mut exact)?
+    assert w == 3u64 && std.bytes.eq(exact, "abc")
+}
+
+// ---------------------------------------------------------------------------
+// 13. Range Slicing (`deunicode_with_tofu_range_into`, `slugify_range_into`)
+// ---------------------------------------------------------------------------
+
+test "range_into_slice_bounds" {
+    let packed: str = "PREFIX|São Paulo 東京|SUFFIX"
+    let start: u64 = 7u64
+    let end: u64 = packed.len() - 7u64
+    let out: [u8; 64] = [0u8; 64]
+    let n1: u64 = deunicode_with_tofu_range_into(packed, start, end, "[?]", mut out)?
+    assert std.bytes.eq(out[0u64..n1], "Sao Paulo Dong Jing")
+    let n2: u64 = slugify_range_into(packed, start, end, mut out)?
+    assert std.bytes.eq(out[0u64..n2], "sao-paulo-dong-jing")
+}
+
+// ---------------------------------------------------------------------------
+// 14. Error Handling: `BufferTooSmall` & Strict RFC 3629 `InvalidUtf8`
+// ---------------------------------------------------------------------------
+
+test "buffer_too_small_errors" {
+    let tiny2: [u8; 2] = [0u8; 2]
+    let r1: Result<u64, DeunicodeError> = try deunicode_into("abc", mut tiny2)
+    assert r1 == .Err(DeunicodeError.buffer_too_small(2u64))
+
+    let r2: Result<u64, DeunicodeError> = try deunicode_into("北", mut tiny2)
+    assert r2 == .Err(DeunicodeError.buffer_too_small(2u64))
+
+    let r3: Result<u64, DeunicodeError> = try deunicode_into("\u{E000}", mut tiny2)
+    assert r3 == .Err(DeunicodeError.buffer_too_small(2u64))
+
+    let r4: Result<u64, DeunicodeError> = try slugify_into("abc", mut tiny2)
+    assert r4 == .Err(DeunicodeError.buffer_too_small(2u64))
+
+    let r5: Result<Option<u64>, DeunicodeError> = try deunicode_char_into(0x5317u32, mut tiny2)
+    assert r5 == .Err(DeunicodeError.buffer_too_small(2u64))
+
+    // Exact 3-byte buffer succeeds for "北" ("Bei", trailing space trimmed!)
+    let exact3: [u8; 3] = [0u8; 3]
+    let w: u64 = deunicode_into("北", mut exact3)?
+    assert w == 3u64 && std.bytes.eq(exact3, "Bei")
+}
+
+test "strict_utf8_invalid_sequences_rejected" {
+    let out: [u8; 64] = [0u8; 64]
+
+    // Lone continuation byte 0x80 at offset 2
+    let b_cont: [u8; 3] = [0x61u8, 0x62u8, 0x80u8]
+    assert (try deunicode_into(b_cont, mut out)) == .Err(DeunicodeError.invalid_utf8(2u64))
+    assert (try slugify_into(b_cont, mut out)) == .Err(DeunicodeError.invalid_utf8(2u64))
+    assert (try deunicode_len(b_cont)) == .Err(DeunicodeError.invalid_utf8(2u64))
+    assert (try slugify_len(b_cont)) == .Err(DeunicodeError.invalid_utf8(2u64))
+
+    // Overlong 2-byte sequence (C0 AF)
+    let b_ov2: [u8; 2] = [0xC0u8, 0xAFu8]
+    assert (try deunicode_into(b_ov2, mut out)) == .Err(DeunicodeError.invalid_utf8(0u64))
+
+    // Overlong 3-byte sequence (E0 80 AF)
+    let b_ov3: [u8; 3] = [0xE0u8, 0x80u8, 0xAFu8]
+    assert (try deunicode_into(b_ov3, mut out)) == .Err(DeunicodeError.invalid_utf8(0u64))
+
+    // UTF-16 surrogate U+D800 (ED A0 80)
+    let b_surr: [u8; 3] = [0xEDu8, 0xA0u8, 0x80u8]
+    assert (try deunicode_into(b_surr, mut out)) == .Err(DeunicodeError.invalid_utf8(0u64))
+
+    // Overlong 4-byte sequence (F0 80 80 AF)
+    let b_ov4: [u8; 4] = [0xF0u8, 0x80u8, 0x80u8, 0xAFu8]
+    assert (try deunicode_into(b_ov4, mut out)) == .Err(DeunicodeError.invalid_utf8(0u64))
+
+    // > U+10FFFF (F4 90 80 80)
+    let b_hi: [u8; 4] = [0xF4u8, 0x90u8, 0x80u8, 0x80u8]
+    assert (try deunicode_into(b_hi, mut out)) == .Err(DeunicodeError.invalid_utf8(0u64))
+
+    // Invalid lead byte 0xF5 / 0xFF
+    let b_f5: [u8; 1] = [0xF5u8]
+    assert (try deunicode_into(b_f5, mut out)) == .Err(DeunicodeError.invalid_utf8(0u64))
+
+    // Truncated 2-byte, 3-byte, and 4-byte sequences
+    let b_t2: [u8; 1] = [0xC3u8]
+    assert (try deunicode_into(b_t2, mut out)) == .Err(DeunicodeError.invalid_utf8(0u64))
+    let b_t3: [u8; 2] = [0xE4u8, 0xB8u8]
+    assert (try deunicode_into(b_t3, mut out)) == .Err(DeunicodeError.invalid_utf8(0u64))
+    let b_t4: [u8; 3] = [0xF0u8, 0x9Fu8, 0xA6u8]
+    assert (try deunicode_into(b_t4, mut out)) == .Err(DeunicodeError.invalid_utf8(0u64))
+}
+
+// ---------------------------------------------------------------------------
+// 15. Additional Coverage: Specific Blocks Across BMP + Plane 1 + Plane 2
+// ---------------------------------------------------------------------------
+
+test "bmp_extended_scripts_and_diacritics" {
+    // Latin Extended-A/B, Czech, Slovak, Hungarian, Romanian, Lithuanian
+    assert_deunicode_eq("Příliš žluťoučký kůň úpěl ďábelské ódy", "Prilis zlutoucky kun upel dabelske ody")?
+    assert_deunicode_eq("Árvíztűrő tükörfúrógép", "Arvizturo tukorfurogep")?
+    assert_deunicode_eq("Ștefan Țepeș — București", "Stefan Tepes -- Bucuresti")?
+    assert_deunicode_eq("ĄČĘĖĮŠŲŪŽ ąčęėįšųūž", "ACEEISUUZ aceeisuuz")?
+}
+
+test "cyrillic_ukrainian_serbian_belarusian" {
+    assert_deunicode_eq("Київ Україна Їжачок Євген", "Kiyiv Ukrayina Yizhachok Evgen")?
+    assert_deunicode_eq("Београд Љубљана Њујорк Џез", "Beograd Ljubljana Njujork Dzhez")?
+}
+
+test "greek_polytonic_and_math_symbols" {
+    assert_deunicode_eq("αβγδεζηθικλμνξοπρστυφχψω", "abgdezethiklmnxoprstuphkhpso")?
+    assert_deunicode_eq("ΑΒΓΔΕΖΗΘΙΚΛΜΝΞΟΠΡΣΤΥΦΧΨΩ", "ABGDEZEThIKLMNKsOPRSTUPhKhPsO")?
+    assert_deunicode_eq("± × ÷ ≈ ≠ ≤ ≥ ∞", "+- x / ~ = <= >= inf")?
+}
+
+test "fullwidth_ascii_and_katakana_halfwidth" {
+    assert_deunicode_eq("Ｈｅｌｌｏ　Ｗｏｒｌｄ！１２３", "Hello World!123")?
+    assert_deunicode_eq("カタカナ・ひらがな", "katakana-hiragana")?
+}
+
+test "currency_punctuation_and_quotes" {
+    assert_deunicode_eq("“Hello” — ‘world’ «test» ‹ok›", "\"Hello\" -- 'world' <<test>> <ok>")?
+    assert_deunicode_eq("¢ £ ¤ ¥ € ₹ ₽ ₩ ₪ ₫", "C/ PS $? Y= EUR Rs Rb W NS D")?
+}
+
+test "cjk_plane2_sip_and_mathematical_alphanumeric" {
+    // Mathematical bold/italic/script letters in Plane 1 (U+1D400..U+1D7FF)
+    assert_deunicode_eq("𝐀𝐁𝐂 𝑎𝑏𝑐 𝟢𝟣𝟤", "ABC abc 012")?
+    // Enclosed alphanumerics in Plane 1 (U+1F100..U+1F1FF)
+    assert_deunicode_eq("🅰🅱🅾🅿 🆗🆕🆓", "ABOP ok new free")?
+    // CJK Extension B in Plane 2 (U+20000..=U+222DD)
+    assert deunicode_char(0x20000u32).is_some()
+}
+
+test "ascii_chars_iter_unmapped_and_empty_input" {
+    let empty_it: AsciiCharsIter = AsciiCharsIter.new("")?
+    assert empty_it.next("")? == .None
+
+    let s: str = "北\u{E000}x"
+    let it: AsciiCharsIter = AsciiCharsIter.new(s)?
+    let .Some(.Mapped(c0)) = it.next(s)? else { assert false; return }
+    assert c0.eq_bytes("Bei ")
+    assert it.next(s)? == .Some(.Unmapped)
+    let .Some(.Mapped(c2)) = it.next(s)? else { assert false; return }
+    assert c2.eq_bytes("x")
+    assert it.next(s)? == .None
+}
+
+test "error_type_helpers_and_equality" {
+    let e1: DeunicodeError = DeunicodeError.buffer_too_small(16u64)
+    let e2: DeunicodeError = DeunicodeError.invalid_utf8(7u64)
+    assert e1.kind == .BufferTooSmall && e1.at == 16u64
+    assert e2.kind == .InvalidUtf8 && e2.at == 7u64
+    assert e1 != e2
+}
+
+test "deunicode_all_ascii_0x00_to_0x7f_individually" {
+    let cp: u32 = 0u32
+    while cp < 128u32 {
+        let .Some(m) = deunicode_char_bytes(cp) else { assert false; return }
+        if cp < 0x20u32 || cp == 0x7Fu32 {
+            assert m.len() == 0u64
+        } else {
+            assert m.len() == 1u64 && m.byte(0u64) == cp.to_u8()
+        }
+        cp += 1u32
+    }
+}
+
+test "deunicode_surrogate_and_out_of_range_exhaustively_sampled" {
+    // Spot-check edges of surrogate block and plane boundaries
+    assert deunicode_char_bytes(0xD7FFu32) == .None
+    assert deunicode_char_bytes(0xD800u32) == .None
+    assert deunicode_char_bytes(0xDBFFu32) == .None
+    assert deunicode_char_bytes(0xDC00u32) == .None
+    assert deunicode_char_bytes(0xDFFFu32) == .None
+    assert deunicode_char_bytes(0xE000u32) == .None
+    assert deunicode_char_bytes(0xFFFFu32) == .None
+    assert deunicode_char_bytes(0x10FFFFu32) == .None
+    assert deunicode_char_bytes(0xFFFF_FFFFu32) == .None
+}
+
+test "deunicode_with_empty_and_multi_char_tofu" {
+    let s: str = "Hi \u{E001} \u{E002}!"
+    assert_deunicode_eq(s, "Hi [?] [?]!")?
+    assert_tofu_eq(s, "", "Hi  !")?
+    assert_tofu_eq(s, "---", "Hi --- ---!")?
+    assert_tofu_eq(s, "?", "Hi ? ?!")?
+}
+
+test "slugify_preserves_digits_and_lowercases_all_ascii_letters" {
+    assert_slug_eq("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789", "abcdefghijklmnopqrstuvwxyz0123456789")?
+    assert_slug_eq("___Hello___World___2026___", "hello-world-2026")?
+    assert_slug_eq("foo/bar\\baz:qux?a=1&b=2#frag", "foo-bar-baz-qux-a-1-b-2-frag")?
+}
+
+test "slugify_deunicode_expansion_with_punctuation_and_spaces" {
+    // "€" -> "EUR", "½" -> "1/2", "©" -> "(c)", "—" -> "--"
+    assert_slug_eq("Price: €100 ½ © 2026", "price-eur100-1-2-c-2026")?
+    assert_slug_eq("Rock ’n’ Roll — Live!", "rock-n-roll-live")?
+}
+
+test "deunicode_direct_prefix_boundary_0x4ff_0x500" {
+    // Directly test boundary between direct table (<0x500) and 2-level table (>=0x500)
+    assert deunicode_char(0x04FFu32).is_some() // Cyrillic 'ӿ'
+    assert deunicode_char(0x0500u32).is_some() // Cyrillic 'Ԁ'
+    assert deunicode_char(0x0501u32).is_some() // Cyrillic 'ԁ'
+    assert deunicode_char(0x0531u32).is_some() // Armenian 'Ա'
+    assert deunicode_char(0x05D0u32).is_some() // Hebrew 'א'
+    assert deunicode_char(0x0627u32).is_some() // Arabic 'ا'
+}
+
+test "deunicode_empty_string_all_apis" {
+    assert deunicode("") == ""
+    assert deunicode_with_tofu("", "[?]") == ""
+    assert deunicode_with_tofu_cow("", "[?]") == .Unchanged
+    assert to_ascii_lossy("") == ""
+    assert slugify("") == ""
+    assert deunicode_len("")? == 0u64
+    assert slugify_len("")? == 0u64
+    let buf: [u8; 0] = []
+    assert deunicode_into("", mut buf)? == 0u64
+    assert deunicode_with_tofu_into("", "?", mut buf)? == 0u64
+    assert slugify_into("", mut buf)? == 0u64
+}

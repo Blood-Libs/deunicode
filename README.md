@@ -1,7 +1,7 @@
 # `deunicode` — Pure Blood Zero-Alloc Unicode-to-ASCII Transliteration & Slug Library
 
 <!-- blood-libs:install:start -->
-> **Install (Blood `v0.0.26`):** `blood pkg add github:Blood-Libs/deunicode@v0.1.0 --name deunicode` · Pure Blood (`caps: []`, `0 unsafe`, native + freestanding `wasm32-unknown-unknown`).
+> **Install (Blood `v0.0.26`):** `blood pkg add github:Blood-Libs/deunicode@v0.1.0` · Pure Blood (`caps: []`, `0 unsafe`, native + freestanding `wasm32-unknown-unknown`).
 <!-- blood-libs:install:end -->
 
 High-performance, zero-allocation **Unicode-to-pure-ASCII transliteration and URL slug
@@ -113,6 +113,27 @@ assert deunicode.is_pure_ascii("hello world")
 | `AsciiCharsIter` (trailing-space trimming cursor) | Yes | Yes (`AsciiCharsIter`, zero-alloc `Copy`) |
 | Zero-alloc buffer API (`deunicode_into`, `*_len`) | Via `AsciiCharsIter` loop | Built-in SIMD `deunicode_into` / `deunicode_with_tofu_into` |
 | `slugify` / `slugify_into` (`slug 0.1.6` parity) | Separate crate `slug 0.1.6` | Built-in (`slug.blood`, `@budget(max_heap_allocs: 0)`) |
+
+<!-- blood-libs:benchmarks:start -->
+## Benchmarks (Blood `v0.0.26` / pkg `v0.1.0` vs Rust `1.101`)
+
+Measured on Linux x86_64 (AMD Ryzen 9 9950X3D, Ubuntu 24.04 Docker, Clang 18.1.3, LLD/`wasm-ld` 18.1.3, `rustc 1.101.0`, Node.js v22.24.0 V8, `wasm-opt` 108, `gzip -9 -n`) against `deunicode` 1.6.2 using identical fixtures, identical FNV-1a 64-bit output checksums (`8847669801948371081`), ABBA interleaving, and `5×` liveness gates. Full harness and all 280 libraries: [`Blood-Libs/benchmarks`](https://github.com/Blood-Libs/benchmarks).
+
+**Workload:** 278-deunicode Benchmark Workload (Multilingual Unicode-to-ASCII Transliteration)
+
+| Metric | Blood `v0.0.26` (`0 unsafe`) | Rust `1.101` (`lto=fat`) | Comparison |
+|---|---:|---:|---|
+| **Native x86_64 speed** (median, 15 ABBA) | 0.478 ms/call | 0.858 ms/call | **Blood 1.79× faster** |
+| **Native Peak RSS** (`/usr/bin/time -v`) | 2228 KiB | 2484 KiB | -10% |
+| **Native ELF binary** (stripped release) | 471.5 KiB | 765.5 KiB | -38% |
+| **Release build time** (cold) | 2.2s | 2.1s | 1.0× faster Blood build |
+| **WASM32 speed** (Node V8, 0 host imports) | 0.570 ms/call | 1.465 ms/call | **Blood 2.57× faster** |
+| **WASM32 `speed` size** (raw / `gzip -9 -n`) | 331.5 KiB / **166.0 KiB** | 486.2 KiB / 169.4 KiB | -2% gzip |
+| **WASM32 `size + wasm-opt -Oz`** (raw / gz) | 328.6 KiB / **165.8 KiB** | 474.2 KiB / 168.4 KiB | -2% gzip |
+| **Native LLVM test suite** (`--engine native`) | `ok listed=0 picked=60 executed=60 passed=60 failed=0 skipped=0 refused=0` (0.99s) | — | 0 failed, 0 refused |
+
+> **Honest note:** **Blood is 1.79× faster natively** (`0.478 ms` vs `0.858 ms`) and **Blood is 2.57× faster in WASM32** (-2% `Oz` gz), with `0 unsafe`, `caps: []`, -38% native ELF, and -10% Peak RSS.
+<!-- blood-libs:benchmarks:end -->
 
 ## Credits & License
 

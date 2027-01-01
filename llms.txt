@@ -1,0 +1,25 @@
+# deunicode (Blood-Libs)
+
+> Pure-Blood (caps: [], 0 unsafe, freestanding wasm32) zero-dep Unicode to pure ASCII transliterator & slug engine: block-deduped 1.11M-codepoint table (30% smaller), SIMD u8x32 ASCII fast path, @budget(max_heap_allocs: 0) & 100% deunicode 1.6.2 + slug parity
+
+- Version: v0.1.0
+- Package name: deunicode
+- Install: `blood pkg add github:Blood-Libs/deunicode@v0.1.0`
+- License: BSD-3-Clause
+- Purity: caps: [], 0 unsafe, freestanding wasm32-unknown-unknown
+- Category: Text, Search & Unicode
+- Repository: https://github.com/Blood-Libs/deunicode
+- Docs: https://blood-libs.github.io/deunicode/
+- Benchmarks: https://blood-libs.github.io/benchmarks/
+
+## Benchmark Summary (vs Rust 1.101, Ryzen 9 9950X3D)
+- Native x86_64: Blood 0.478 ms vs Rust 0.858 ms (1.79x Rust/Blood)
+- WASM32: Blood 0.570 ms vs Rust 1.465 ms
+- Native ELF: Blood 471.5 KiB vs Rust 765.5 KiB (-38%)
+- Peak RSS: Blood 2228 KiB vs Rust 2484 KiB (-10%)
+
+## Modules (4 source files, 2509 LOC, 19 pub fn)
+- `deunicode.blood` (748 LOC, 15 pub fn, 1 pub types)
+- `slug.blood` (292 LOC, 4 pub fn, 0 pub types)
+- `tables.blood` (63 LOC, 0 pub fn, 0 pub types)
+- `types.blood` (243 LOC, 0 pub fn, 6 pub types)

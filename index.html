@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>deunicode | Blood-Libs Pure Blood Library</title>
+  <meta name="description" content="deunicode (v0.1.0): Pure-Blood (caps: [], 0 unsafe, freestanding wasm32) zero-dep Unicode to pure ASCII transliterator &amp; slug engine: block-deduped 1.11M-codepo">
+  <link rel="canonical" href="https://blood-libs.github.io/deunicode/">
+  <link rel="icon" type="image/svg+xml" href="./favicon.svg">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Blood-Libs">
+  <meta property="og:title" content="deunicode | Blood-Libs Pure Blood Library">
+  <meta property="og:description" content="deunicode (v0.1.0): Pure-Blood (caps: [], 0 unsafe, freestanding wasm32) zero-dep Unicode to pure ASCII transliterator &amp; slug engine: block-deduped 1.11M-codepo">
+  <meta property="og:url" content="https://blood-libs.github.io/deunicode/">
+  <meta name="twitter:card" content="summary">
+  <meta name="twitter:title" content="deunicode | Blood-Libs Pure Blood Library">
+  <meta name="twitter:description" content="deunicode (v0.1.0): Pure-Blood (caps: [], 0 unsafe, freestanding wasm32) zero-dep Unicode to pure ASCII transliterator &amp; slug engine: block-deduped 1.11M-codepo">
+  <script>(function(){try{var t=localStorage.getItem("blood-libs-theme");if(!t){t=window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";}document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+  <link rel="stylesheet" href="./style.css">
+  <script type="application/ld+json">{"@context": "https://schema.org", "@type": "SoftwareSourceCode", "name": "deunicode", "description": "Pure-Blood (caps: [], 0 unsafe, freestanding wasm32) zero-dep Unicode to pure ASCII transliterator & slug engine: block-deduped 1.11M-codepoint table (30% smaller), SIMD u8x32 ASCII fast path, @budget(max_heap_allocs: 0) & 100% deunicode 1.6.2 + slug parity", "version": "v0.1.0", "programmingLanguage": "Blood", "codeRepository": "https://github.com/Blood-Libs/deunicode", "url": "https://blood-libs.github.io/deunicode/", "license": "https://opensource.org/licenses/BSD-3-Clause", "keywords": ["ascii", "blood", "blood-lang", "deunicode", "simd", "slug", "transliteration", "unicode", "wasm32", "zero-alloc"], "dateModified": "2026-12-31"}</script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <div id="live-status" class="sr-only" aria-live="polite"></div>
+  <header class="site-header">
+    <div class="container header-inner">
+      <div class="brand-group">
+        <a class="brand" href="../"><svg class="brand-mark" viewBox="0 0 32 32" width="22" height="22" aria-hidden="true"><rect width="32" height="32" rx="7" fill="#161513"/><path d="M16 5.5 L24.5 17.5 A8.8 8.8 0 1 1 7.5 17.5 Z" fill="#9E1B24"/><path d="M16 5.5 L24.5 17.5 A8.8 8.8 0 0 1 16 26.3 Z" fill="#C9333E"/><path d="M16 11 L20 17.2 A4.2 4.2 0 0 1 16 21.8 Z" fill="#F7F6F3" fill-opacity="0.22"/></svg><span>Blood-Libs</span></a>
+        <span class="crumb-sep" aria-hidden="true">/</span><span class="crumb-current">deunicode</span>
+      </div>
+      <nav class="site-nav" id="site-nav" aria-label="Primary">
+        <a href="#install">Install</a><a href="#benchmarks">Benchmarks</a><a href="#documentation">Docs</a><a href="#api">API</a><a href="#changelog">Changelog</a><a href="https://github.com/Blood-Libs/deunicode" rel="noopener">GitHub</a>
+      </nav>
+      <div class="header-actions">
+        <button type="button" class="icon-btn" id="theme-toggle" aria-label="Switch to dark theme">
+          <span class="theme-label">Dark</span>
+        </button>
+        <button type="button" class="icon-btn menu-toggle" id="menu-toggle" aria-expanded="false" aria-controls="site-nav" aria-label="Toggle navigation menu">
+          Menu
+        </button>
+      </div>
+    </div>
+  </header>
+  <main id="main">
+    
+    <section class="masthead">
+      <div class="container">
+        <h1>deunicode</h1>
+        <p class="masthead-sub">Pure-Blood (caps: [], 0 unsafe, freestanding wasm32) zero-dep Unicode to pure ASCII transliterator &amp; slug engine: block-deduped 1.11M-codepoint table (30% smaller), SIMD u8x32 ASCII fast path, @budget(max_heap_allocs: 0) &amp; 100% deunicode 1.6.2 + slug parity</p>
+        <div class="meta-line"><span>Version <strong class="mono">v0.1.0</strong></span><span>License <strong>BSD-3-Clause</strong></span><span>Purity <strong class="mono">caps: []</strong>, 0 unsafe</span><span>Target <strong class="mono">wasm32-unknown-unknown</strong></span><span>Tests <strong class="tnum">60/60 native passed</strong> (0.99s)</span><span>Upstream <strong>deunicode 1.6.2</strong></span></div>
+        <div class="cta-row">
+          <a class="btn-primary" href="https://github.com/Blood-Libs/deunicode" rel="noopener">View source on GitHub</a>
+          <a class="btn-quiet" href="https://github.com/Blood-Libs/deunicode/releases/tag/v0.1.0" rel="noopener">Release v0.1.0</a>
+          <a class="btn-quiet" href="../benchmarks/">All benchmarks</a>
+        </div>
+      </div>
+    </section>
+
+    <div class="container">
+      <section class="section" id="install">
+        <h2>Install</h2>
+        <p class="section-lead">Requires Blood <span class="mono">v0.0.26</span>. Core library declares <span class="mono">caps: []</span> and uses zero <span class="mono">unsafe</span> blocks.</p>
+        <div class="install-grid">
+          <div class="copy-block">
+            <div class="copy-head">
+              <span class="mono">CLI (blood pkg add)</span>
+              <button type="button" class="copy-btn" data-copy="install-cmd" aria-label="Copy install command">Copy</button>
+            </div>
+            <pre><code id="install-cmd"><span class="tok-kw">blood</span> <span class="tok-kw">pkg</span> <span class="tok-kw">add</span> github:Blood-Libs/deunicode@v0.1.0</code></pre>
+          </div>
+          <div class="copy-block">
+            <div class="copy-head">
+              <span class="mono">package.blood</span>
+              <button type="button" class="copy-btn" data-copy="pkg-blood-snip" aria-label="Copy package.blood snippet">Copy</button>
+            </div>
+            <pre><code id="pkg-blood-snip"><span class="tok-kw">Package</span> {
+    name: <span class="tok-str">&quot;my_app&quot;</span>
+    src: <span class="tok-str">&quot;.&quot;</span>
+    deps: [<span class="tok-kw">Dep</span> { name: <span class="tok-str">&quot;deunicode&quot;</span>, caps: [] }]
+    caps: []
+}</code></pre>
+          </div>
+        </div>
+      </section>
+
+      
+        <section class="section" id="benchmarks">
+          <h2>Benchmarks vs Rust 1.101</h2>
+          <p class="section-lead">Measured on AMD Ryzen 9 9950X3D (Ubuntu 24.04, Blood v0.0.26, rustc 1.101.0) with deterministic fixtures and exact FNV-1a parity checksums. Full suite in <a href="../benchmarks/">Blood-Libs Benchmarks</a>.</p>
+          <div class="bench-grid">
+            <div class="bench-panel">
+              <div class="bench-panel-head">
+                <span class="bench-panel-title">Native x86_64 latency</span>
+                <span class="bench-verdict is-blood">Blood 1.79x faster</span>
+              </div>
+              <div class="bar-row"><span class="bar-label">Blood</span><div class="bar-track"><div class="bar-fill blood" style="width:55.7%"></div></div><span class="bar-val">0.478 ms</span></div>
+              <div class="bar-row"><span class="bar-label">Rust</span><div class="bar-track"><div class="bar-fill rust" style="width:100.0%"></div></div><span class="bar-val">0.858 ms</span></div>
+              <p class="bench-note">74 iters per sample, 15 ABBA rounds, lower is faster.</p>
+            </div>
+            
+            <div class="bench-panel">
+              <div class="bench-panel-head">
+                <span class="bench-panel-title">WASM32 freestanding (Node v22 V8)</span>
+                <span class="bench-verdict is-blood">Blood 2.57x faster</span>
+              </div>
+              <div class="bar-row"><span class="bar-label">Blood</span><div class="bar-track"><div class="bar-fill blood" style="width:38.9%"></div></div><span class="bar-val">0.570 ms</span></div>
+              <div class="bar-row"><span class="bar-label">Rust</span><div class="bar-track"><div class="bar-fill rust" style="width:100.0%"></div></div><span class="bar-val">1.465 ms</span></div>
+              <p class="bench-note">60 iters per sample, 0 host imports, lower is faster.</p>
+            </div>
+            <div class="bench-panel">
+              <div class="bench-panel-head">
+                <span class="bench-panel-title">Native ELF binary size</span>
+                <span class="bench-verdict is-blood">-38% vs Rust</span>
+              </div>
+              <div class="bar-row"><span class="bar-label">Blood</span><div class="bar-track"><div class="bar-fill blood" style="width:61.6%"></div></div><span class="bar-val">471.5 KiB</span></div>
+              <div class="bar-row"><span class="bar-label">Rust</span><div class="bar-track"><div class="bar-fill rust" style="width:100.0%"></div></div><span class="bar-val">765.5 KiB</span></div>
+              <p class="bench-note">WASM Oz gzip: <strong>165.8 KiB</strong> vs Rust 168.4 KiB (-2%)</p>
+            </div>
+            <div class="bench-panel">
+              <div class="bench-panel-head">
+                <span class="bench-panel-title">Native peak RSS</span>
+                <span class="bench-verdict is-blood">-10% vs Rust</span>
+              </div>
+              <div class="bar-row"><span class="bar-label">Blood</span><div class="bar-track"><div class="bar-fill blood" style="width:89.7%"></div></div><span class="bar-val">2228 KiB</span></div>
+              <div class="bar-row"><span class="bar-label">Rust</span><div class="bar-track"><div class="bar-fill rust" style="width:100.0%"></div></div><span class="bar-val">2484 KiB</span></div>
+              <p class="bench-note">Measured with default overflow traps enabled in Blood.</p>
+            </div>
+          </div>
+          
+          <div class="verify-box">
+            <div><span class="verify-label">Fixture size</span><span class="verify-val">195494 bytes</span></div>
+            <div><span class="verify-label">FNV-1a parity checksum</span><span class="verify-val">8847669801948371081</span></div>
+            <div><span class="verify-label">5x liveness scaling</span><span class="verify-val">Blood 4.97x / Rust 5.11x</span></div>
+            <div style="grid-column: 1 / -1;"><span class="verify-label">Fixture SHA-256</span><span class="verify-val">18b76681b0078ed8c51b2abb52ea11b76848b74bb2f3c8ec3b220f3ac62d71da</span></div>
+          </div>
+          <div class="caveat-box"><strong>Methodology note</strong><p><strong>Blood is 1.79× faster natively</strong> (<code>0.478 ms</code> vs <code>0.858 ms</code>) and <strong>Blood is 2.57× faster in WASM32</strong> (-2% <code>Oz</code> gz), with <code>0 unsafe</code>, <code>caps: []</code>, -38% native ELF, and -10% Peak RSS.</p></div>
+        </section>
+
+      <section class="section" id="documentation">
+        <h2>Documentation</h2>
+        <div class="prose"><p>High-performance, zero-allocation <strong>Unicode-to-pure-ASCII transliteration and URL slug library</strong> in pure <strong>Blood <code>v0.0.26</code></strong>, with <strong>100% bit-for-bit parity</strong> against <a href="https://github.com/kornelski/deunicode" rel="noopener"><code>kornelski/deunicode</code></a> (<code>1.6.2</code>, 92.4M+ downloads, <code>BSD-3-Clause</code>) across all <strong>1,114,112 Unicode code points</strong> (79,830 mapped scalars across <code>U+0000..=U+222DD</code>: Latin, Cyrillic, Greek, Arabic, Hebrew, Thai, Devanagari, CJK, Hangul, symbols, and SMP emoji) plus full parity against <a href="https://github.com/Stebalien/slug-rs" rel="noopener"><code>slug</code></a> (<code>0.1.6</code>, 51.8M+ downloads).</p>
+<h2 id="doc-capabilities-scope">Capabilities &amp; Scope<a class="heading-anchor" href="#doc-capabilities-scope" aria-label="Link to section">#</a></h2>
+<ul><li><strong>Compact Hybrid O(1) Tables (<code>tables.blood</code>):</strong></li><li>330.8 KiB total raw data (30.6% smaller than flat 476.4 KiB tables, and smaller gzipped too):</li><li><code>MAPPING</code> (56,405 bytes): packed pure-ASCII transliteration pool.</li><li><code>PTR_DATA</code> (272,257 bytes): 709 deduplicated 128-entry × 3-byte blocks (<code>+1</code> pad byte for branchless <code>std.bytes.load_u32_le</code>). Blocks <code>0..10</code> (<code>U+0000..=U+04FF</code>: ASCII, Latin-1, Latin Extended-A/B, IPA, Combining Marks, Greek, Cyrillic) sit contiguously at offset 0 for single-load zero-indirection O(1) lookup.</li><li><code>PTR_IDX</code> (2,168 bytes): <code>u16</code> LE block index for <code>U+0500..=U+222DD</code> with <code>0xFFFF</code> fast-reject for all-unmapped blocks.</li><li><strong>SIMD-Accelerated Zero-Alloc Engine (<code>deunicode.blood</code>):</strong></li><li>Fused <code>std.simd.u8x32</code> + <code>std.simd.u8x16</code> scan-and-store for leading <code>&lt; 0x7F</code> ASCII prefixes and <code>u8x16</code> bulk copy for interior printable-ASCII runs (<code>0x20..=0x7E</code>).</li><li>Zero-backtrack <code>pending_space</code> state machine matching <code>deunicode 1.6.2</code>&#x27;s trailing-space trimming rule bit-for-bit without overflowing exact-sized buffers.</li><li>Strict RFC 3629 UTF-8 validation on <code>[u8]</code> entry points (<code>DeunicodeErrorKind.InvalidUtf8</code>).</li><li>Zero-alloc hot paths (<code>@budget(max_heap_allocs: 0)</code>): <code>deunicode_into</code>, <code>deunicode_with_tofu_into</code>, <code>deunicode_with_tofu_range_into</code>, <code>deunicode_len</code>, <code>deunicode_with_tofu_len</code>, <code>deunicode_char_bytes</code>, <code>deunicode_char_into</code>, <code>AsciiCharsIter</code>, <code>is_pure_ascii</code>, and unchanged <code>deunicode_with_tofu_cow</code>.</li><li>Ergonomic owned API: <code>deunicode</code>, <code>deunicode_with_tofu</code>, <code>deunicode_with_tofu_cow</code>, <code>deunicode_char</code>, <code>deunicode_scalar</code>, <code>to_ascii_lossy</code>.</li><li><strong>URL/Filename Slugging (<code>slug.blood</code>):</strong></li><li><code>slugify_into</code>, <code>slugify_range_into</code>, <code>slugify_len</code> (<code>@budget(max_heap_allocs: 0)</code>), and <code>slugify(s: str) -&gt; str</code> with 256-byte ASCII LUT and zero-backtrack <code>pending_dash</code> state machine matching <code>slug 0.1.6</code> bit-for-bit.</li></ul>
+<h2 id="doc-design-highlights">Design Highlights<a class="heading-anchor" href="#doc-design-highlights" aria-label="Link to section">#</a></h2>
+<ul><li><strong>Pure &amp; freestanding:</strong> <code>caps: []</code>, <code>0 unsafe</code>, <code>0 extern service</code>, <strong>0 external dependencies</strong> (<code>std</code> only) — compiles identically on native LLVM, BIR VM, and freestanding <code>wasm32-unknown-unknown</code> (<code>0</code> host imports).</li><li><strong>Proven zero-allocation (<code>@budget(max_heap_allocs: 0)</code>):</strong> all <code>*_into</code>, <code>*_len</code>, single-char <code>CharMapping</code>, <code>AsciiCharsIter</code>, <code>is_pure_ascii</code>, and ASCII-unchanged <code>deunicode_with_tofu_cow</code> paths are verified under <code>@budget(max_heap_allocs: 0)</code> in the Blood BIR VM.</li><li><strong>Thoroughly verified:</strong> 60 tests across <code>deunicode_tests.blood</code> and <code>budget_property_tests.blood</code> covering upstream <code>deunicode 1.6.2</code> and <code>slug 0.1.6</code> suites (including Zalgo combining marks, trailing-space rules, control/DEL handling, SMP emojis, PUA/unmapped tofu, and RFC 3629 UTF-8 rejection), 5 zero-alloc <code>@budget</code> proofs, 6 <code>std.Tape</code> property tests (ASCII output, idempotence, slug laws, full scalar consistency), and 3 zero-trap fuzz suites.</li></ul>
+<h2 id="doc-installation">Installation<a class="heading-anchor" href="#doc-installation" aria-label="Link to section">#</a></h2>
+<p>Add <code>deunicode</code> to your <code>package.blood</code>:</p>
+<div class="copy-block"><div class="copy-head"><span class="mono">blood</span><button type="button" class="copy-btn" data-copy="doc-code-1" aria-label="Copy blood snippet">Copy</button></div><pre><code id="doc-code-1"><span class="tok-kw">Package</span> {
+    name: <span class="tok-str">&quot;my_app&quot;</span>
+    src: <span class="tok-str">&quot;.&quot;</span>
+    deps: [
+        <span class="tok-kw">Dep</span> { name: <span class="tok-str">&quot;deunicode&quot;</span>, git: <span class="tok-str">&quot;https://github.com/Blood-Libs/deunicode&quot;</span>, tag: <span class="tok-str">&quot;v0.1.0&quot;</span>, caps: [] }
+    ]
+    caps: []
+}</code></pre></div>
+<h2 id="doc-quick-start">Quick Start<a class="heading-anchor" href="#doc-quick-start" aria-label="Link to section">#</a></h2>
+<h3 id="doc-owned-string-transliteration-slugging">Owned String Transliteration &amp; Slugging<a class="heading-anchor" href="#doc-owned-string-transliteration-slugging" aria-label="Link to section">#</a></h3>
+<div class="copy-block"><div class="copy-head"><span class="mono">blood</span><button type="button" class="copy-btn" data-copy="doc-code-2" aria-label="Copy blood snippet">Copy</button></div><pre><code id="doc-code-2"><span class="tok-kw">assert</span> deunicode.deunicode(<span class="tok-str">&quot;Æneid&quot;</span>) == <span class="tok-str">&quot;AEneid&quot;</span>
+<span class="tok-kw">assert</span> deunicode.deunicode(<span class="tok-str">&quot;São Paulo — Crème brûlée&quot;</span>) == <span class="tok-str">&quot;Sao Paulo -- Creme brulee&quot;</span>
+<span class="tok-kw">assert</span> deunicode.deunicode(<span class="tok-str">&quot;北亰&quot;</span>) == <span class="tok-str">&quot;Bei Jing&quot;</span>
+<span class="tok-kw">assert</span> deunicode.deunicode(<span class="tok-str">&quot;🦄☣&quot;</span>) == <span class="tok-str">&quot;unicorn biohazard&quot;</span>
+<span class="tok-kw">assert</span> deunicode.deunicode_with_tofu(<span class="tok-str">&quot;a\u{E000}b&quot;</span>, <span class="tok-str">&quot;?&quot;</span>) == <span class="tok-str">&quot;a?b&quot;</span>
+
+<span class="tok-kw">assert</span> deunicode.slugify(<span class="tok-str">&quot;Café com Pão — São Paulo 2026!&quot;</span>) == <span class="tok-str">&quot;cafe-com-pao-sao-paulo-2026&quot;</span>
+<span class="tok-kw">assert</span> deunicode.slugify(<span class="tok-str">&quot;My Test String!!!1!1&quot;</span>) == <span class="tok-str">&quot;my-test-string-1-1&quot;</span></code></pre></div>
+<h3 id="doc-zero-alloc-buffer-single-character-lookup">Zero-Alloc Buffer &amp; Single-Character Lookup<a class="heading-anchor" href="#doc-zero-alloc-buffer-single-character-lookup" aria-label="Link to section">#</a></h3>
+<div class="copy-block"><div class="copy-head"><span class="mono">blood</span><button type="button" class="copy-btn" data-copy="doc-code-3" aria-label="Copy blood snippet">Copy</button></div><pre><code id="doc-code-3"><span class="tok-kw">let</span> buf: [<span class="tok-type">u8</span>; <span class="tok-num">128</span>] = [<span class="tok-num">0u8</span>; <span class="tok-num">128</span>]
+<span class="tok-kw">let</span> n: <span class="tok-type">u64</span> = deunicode.deunicode_into(<span class="tok-str">&quot;Привет, мир! 東京&quot;</span>, <span class="tok-kw">mut</span> buf)?
+<span class="tok-kw">assert</span> std.bytes.eq(buf[<span class="tok-num">0u64</span>..n], <span class="tok-str">&quot;Privet, mir! Dong Jing&quot;</span>)
+
+<span class="tok-kw">let</span> sn: <span class="tok-type">u64</span> = deunicode.slugify_into(<span class="tok-str">&quot;東京タワー 🗼&quot;</span>, <span class="tok-kw">mut</span> buf)?
+<span class="tok-kw">assert</span> std.bytes.eq(buf[<span class="tok-num">0u64</span>..sn], <span class="tok-str">&quot;dong-jing-tawa-tokyo-tower&quot;</span>)
+
+<span class="tok-kw">assert</span> deunicode.deunicode_char(0x00C6u32) == .Some(<span class="tok-str">&quot;AE&quot;</span>)
+<span class="tok-kw">assert</span> deunicode.deunicode_char(0x5317u32) == .Some(<span class="tok-str">&quot;Bei &quot;</span>)
+<span class="tok-kw">assert</span> deunicode.is_pure_ascii(<span class="tok-str">&quot;hello world&quot;</span>)</code></pre></div>
+<h2 id="doc-parity-coverage-vs-upstream-deunicode-162-slug-016">Parity &amp; Coverage vs Upstream <code>deunicode 1.6.2</code> &amp; <code>slug 0.1.6</code><a class="heading-anchor" href="#doc-parity-coverage-vs-upstream-deunicode-162-slug-016" aria-label="Link to section">#</a></h2>
+<div class="table-wrap"><table><thead><tr><th>Capability</th><th>Upstream <code>deunicode 1.6.2</code> / <code>slug 0.1.6</code></th><th><code>deunicode</code> <code>v0.1.0</code></th></tr></thead><tbody><tr><td>Full 79,830-scalar table (<code>U+0000..=U+222DD</code>)</td><td>Yes (476.4 KiB raw)</td><td>Yes (100% bit-exact, 330.8 KiB raw)</td></tr><tr><td><code>deunicode</code>, <code>deunicode_with_tofu</code>, <code>to_ascii_lossy</code></td><td>Yes</td><td>Yes</td></tr><tr><td><code>deunicode_with_tofu_cow</code> (zero-alloc ASCII fast path)</td><td>Yes (<code>Cow&lt;str&gt;</code>)</td><td>Yes (<code>DeunicodeCow</code> + SIMD <code>&lt; 0x7F</code>)</td></tr><tr><td><code>deunicode_char</code> &amp; zero-alloc char descriptor</td><td>Yes (<code>Option&lt;&amp;&#x27;static str&gt;</code>)</td><td>Yes (<code>deunicode_char</code>, <code>deunicode_char_bytes</code>, <code>deunicode_char_into</code>)</td></tr><tr><td><code>AsciiCharsIter</code> (trailing-space trimming cursor)</td><td>Yes</td><td>Yes (<code>AsciiCharsIter</code>, zero-alloc <code>Copy</code>)</td></tr><tr><td>Zero-alloc buffer API (<code>deunicode_into</code>, <code>*_len</code>)</td><td>Via <code>AsciiCharsIter</code> loop</td><td>Built-in SIMD <code>deunicode_into</code> / <code>deunicode_with_tofu_into</code></td></tr><tr><td><code>slugify</code> / <code>slugify_into</code> (<code>slug 0.1.6</code> parity)</td><td>Separate crate <code>slug 0.1.6</code></td><td>Built-in (<code>slug.blood</code>, <code>@budget(max_heap_allocs: 0)</code>)</td></tr></tbody></table></div>
+<h2 id="doc-benchmarks-blood-v0026-pkg-v010-vs-rust-1101">Benchmarks (Blood <code>v0.0.26</code> / pkg <code>v0.1.0</code> vs Rust <code>1.101</code>)<a class="heading-anchor" href="#doc-benchmarks-blood-v0026-pkg-v010-vs-rust-1101" aria-label="Link to section">#</a></h2>
+<p>Measured on Linux x86_64 (AMD Ryzen 9 9950X3D, Ubuntu 24.04 Docker, Clang 18.1.3, LLD/<code>wasm-ld</code> 18.1.3, <code>rustc 1.101.0</code>, Node.js v22.24.0 V8, <code>wasm-opt</code> 108, <code>gzip -9 -n</code>) against <code>deunicode</code> 1.6.2 using identical fixtures, identical FNV-1a 64-bit output checksums (<code>8847669801948371081</code>), ABBA interleaving, and <code>5×</code> liveness gates. Full harness and all 280 libraries: <a href="../benchmarks/"><code>Blood-Libs/benchmarks</code></a>.</p>
+<p><strong>Workload:</strong> 278-deunicode Benchmark Workload (Multilingual Unicode-to-ASCII Transliteration)</p>
+<div class="table-wrap"><table><thead><tr><th>Metric</th><th class="num">Blood <code>v0.0.26</code> (<code>0 unsafe</code>)</th><th class="num">Rust <code>1.101</code> (<code>lto=fat</code>)</th><th>Comparison</th></tr></thead><tbody><tr><td><strong>Native x86_64 speed</strong> (median, 15 ABBA)</td><td class="num">0.478 ms/call</td><td class="num">0.858 ms/call</td><td><strong>Blood 1.79× faster</strong></td></tr><tr><td><strong>Native Peak RSS</strong> (<code>/usr/bin/time -v</code>)</td><td class="num">2228 KiB</td><td class="num">2484 KiB</td><td>-10%</td></tr><tr><td><strong>Native ELF binary</strong> (stripped release)</td><td class="num">471.5 KiB</td><td class="num">765.5 KiB</td><td>-38%</td></tr><tr><td><strong>Release build time</strong> (cold)</td><td class="num">2.2s</td><td class="num">2.1s</td><td>1.0× faster Blood build</td></tr><tr><td><strong>WASM32 speed</strong> (Node V8, 0 host imports)</td><td class="num">0.570 ms/call</td><td class="num">1.465 ms/call</td><td><strong>Blood 2.57× faster</strong></td></tr><tr><td><strong>WASM32 <code>speed</code> size</strong> (raw / <code>gzip -9 -n</code>)</td><td class="num">331.5 KiB / <strong>166.0 KiB</strong></td><td class="num">486.2 KiB / 169.4 KiB</td><td>-2% gzip</td></tr><tr><td><strong>WASM32 <code>size + wasm-opt -Oz</code></strong> (raw / gz)</td><td class="num">328.6 KiB / <strong>165.8 KiB</strong></td><td class="num">474.2 KiB / 168.4 KiB</td><td>-2% gzip</td></tr><tr><td><strong>Native LLVM test suite</strong> (<code>--engine native</code>)</td><td class="num"><code>ok listed=0 picked=60 executed=60 passed=60 failed=0 skipped=0 refused=0</code> (0.99s)</td><td class="num">—</td><td>0 failed, 0 refused</td></tr></tbody></table></div>
+<blockquote><p><strong>Honest note:</strong> <strong>Blood is 1.79× faster natively</strong> (<code>0.478 ms</code> vs <code>0.858 ms</code>) and <strong>Blood is 2.57× faster in WASM32</strong> (-2% <code>Oz</code> gz), with <code>0 unsafe</code>, <code>caps: []</code>, -38% native ELF, and -10% Peak RSS.</p></blockquote>
+<h2 id="doc-credits-license">Credits &amp; License<a class="heading-anchor" href="#doc-credits-license" aria-label="Link to section">#</a></h2>
+<ul><li>Licensed under the <strong>BSD 3-Clause License</strong> (see <a href="https://github.com/Blood-Libs/deunicode/blob/main/LICENSE" rel="noopener"><code>LICENSE</code></a>).</li><li>Upstream attributions (<code>deunicode 1.6.2</code>, <code>Text::Unidecode</code>, <code>slug 0.1.6</code>) and full license notices are documented in <a href="https://github.com/Blood-Libs/deunicode/blob/main/NOTICE.md" rel="noopener"><code>NOTICE.md</code></a>.</li></ul></div>
+      </section>
+
+      
+    <section class="section" id="api">
+      <h2>API &amp; Modules</h2>
+      <p class="section-lead">7 Blood files, 2,509 LOC, 19 public functions, and 7 public types/constants extracted directly from <span class="mono">main</span>.</p>
+      
+      <div class="toolbar">
+        <div class="field field-search">
+          <label for="mod-search">Filter modules and symbols</label>
+          <input id="mod-search" class="input" type="search" placeholder="Search file path, pub fn, struct, enum..." autocomplete="off">
+        </div>
+      </div>
+      <div class="results-bar">
+        <span id="mod-count">Showing 6 of 6 files</span>
+      </div>
+      <div class="module-list" id="mod-list">
+        <details class="module-row" data-search="deunicode.blood pub fn is_pure_ascii(s: [u8]) -&gt; bool pub fn deunicode_char_bytes(cp: u32) -&gt; option&lt;charmapping&gt; pub fn deunicode_char_mapping(cp: u32) -&gt; option&lt;charmapping&gt; pub fn deunicode_char_into(cp: u32, mut out: [u8]) -&gt; option&lt;u64&gt; fails pub fn deunicode_char(cp: u32) -&gt; option&lt;str&gt; pub fn deunicode_scalar(c: std.text.char) -&gt; option&lt;str&gt; pub fn deunicode_with_tofu_range_into( input: [u8], start: u64, end: u64, tofu: [u8], mut out: [u8], ) -&gt; u64 fails pub fn deunicode_with_tofu_into( input: [u8], tofu: [u8], mut out: [u8], ) -&gt; u64 fails pub fn deunicode_into(input: [u8], mut out: [u8]) -&gt; u64 fails pub fn deunicode_with_tofu_len(input: [u8], tofu: [u8]) -&gt; u64 fails pub fn deunicode_len(input: [u8]) -&gt; u64 fails pub fn deunicode_with_tofu_cow(s: str, tofu: str) -&gt; deunicodecow pub fn deunicode_with_tofu(s: str, tofu: str) -&gt; str pub fn deunicode(s: str) -&gt; str pub fn to_ascii_lossy(s: str) -&gt; str pub const default_tofu"><summary><span class="mod-file">deunicode.blood</span><span class="mod-meta mod-hide-sm">748 LOC</span><span class="mod-meta mod-hide-sm">1 types</span><span class="mod-meta">15 pub fn</span></summary><div class="mod-body"><p class="mod-group-label">Public types & constants</p><ul class="mod-sig-list"><li><span class="tok-kw">pub</span> <span class="tok-kw">const</span> DEFAULT_TOFU</li></ul><p class="mod-group-label">Public functions</p><ul class="mod-sig-list"><li><span class="tok-kw">pub</span> <span class="tok-kw">fn</span> is_pure_ascii(s: [<span class="tok-type">u8</span>]) -&gt; <span class="tok-type">bool</span></li><li><span class="tok-kw">pub</span> <span class="tok-kw">fn</span> deunicode_char_bytes(cp: <span class="tok-type">u32</span>) -&gt; <span class="tok-type">Option</span>&lt;CharMapping&gt;</li><li><span class="tok-kw">pub</span> <span class="tok-kw">fn</span> deunicode_char_mapping(cp: <span class="tok-type">u32</span>) -&gt; <span class="tok-type">Option</span>&lt;CharMapping&gt;</li><li><span class="tok-kw">pub</span> <span class="tok-kw">fn</span> deunicode_char_into(cp: <span class="tok-type">u32</span>, <span class="tok-kw">mut</span> out: [<span class="tok-type">u8</span>]) -&gt; <span class="tok-type">Option</span>&lt;<span class="tok-type">u64</span>&gt; <span class="tok-kw">fails</span></li><li><span class="tok-kw">pub</span> <span class="tok-kw">fn</span> deunicode_char(cp: <span class="tok-type">u32</span>) -&gt; <span class="tok-type">Option</span>&lt;<span class="tok-type">str</span>&gt;</li><li><span class="tok-kw">pub</span> <span class="tok-kw">fn</span> deunicode_scalar(c: std.text.Char) -&gt; <span class="tok-type">Option</span>&lt;<span class="tok-type">str</span>&gt;</li><li><span class="tok-kw">pub</span> <span class="tok-kw">fn</span> deunicode_with_tofu_range_into( input: [<span class="tok-type">u8</span>], start: <span class="tok-type">u64</span>, end: <span class="tok-type">u64</span>, tofu: [<span class="tok-type">u8</span>], <span class="tok-kw">mut</span> out: [<span class="tok-type">u8</span>], ) -&gt; <span class="tok-type">u64</span> <span class="tok-kw">fails</span></li><li><span class="tok-kw">pub</span> <span class="tok-kw">fn</span> deunicode_with_tofu_into( input: [<span class="tok-type">u8</span>], tofu: [<span class="tok-type">u8</span>], <span class="tok-kw">mut</span> out: [<span class="tok-type">u8</span>], ) -&gt; <span class="tok-type">u64</span> <span class="tok-kw">fails</span></li><li><span class="tok-kw">pub</span> <span class="tok-kw">fn</span> deunicode_into(input: [<span class="tok-type">u8</span>], <span class="tok-kw">mut</span> out: [<span class="tok-type">u8</span>]) -&gt; <span class="tok-type">u64</span> <span class="tok-kw">fails</span></li><li><span class="tok-kw">pub</span> <span class="tok-kw">fn</span> deunicode_with_tofu_len(input: [<span class="tok-type">u8</span>], tofu: [<span class="tok-type">u8</span>]) -&gt; <span class="tok-type">u64</span> <span class="tok-kw">fails</span></li><li><span class="tok-kw">pub</span> <span class="tok-kw">fn</span> deunicode_len(input: [<span class="tok-type">u8</span>]) -&gt; <span class="tok-type">u64</span> <span class="tok-kw">fails</span></li><li><span class="tok-kw">pub</span> <span class="tok-kw">fn</span> deunicode_with_tofu_cow(s: <span class="tok-type">str</span>, tofu: <span class="tok-type">str</span>) -&gt; DeunicodeCow</li><li><span class="tok-kw">pub</span> <span class="tok-kw">fn</span> deunicode_with_tofu(s: <span class="tok-type">str</span>, tofu: <span class="tok-type">str</span>) -&gt; <span class="tok-type">str</span></li><li><span class="tok-kw">pub</span> <span class="tok-kw">fn</span> deunicode(s: <span class="tok-type">str</span>) -&gt; <span class="tok-type">str</span></li><li><span class="tok-kw">pub</span> <span class="tok-kw">fn</span> to_ascii_lossy(s: <span class="tok-type">str</span>) -&gt; <span class="tok-type">str</span></li></ul><p style="margin:0.75rem 0 0;font-size:0.8125rem;"><a href="https://github.com/Blood-Libs/deunicode/blob/main/deunicode.blood" rel="noopener">View deunicode.blood on GitHub</a></p></div></details><details class="module-row" data-search="slug.blood pub fn slugify_range_into( input: [u8], start: u64, end: u64, mut out: [u8], ) -&gt; u64 fails pub fn slugify_into(input: [u8], mut out: [u8]) -&gt; u64 fails pub fn slugify_len(input: [u8]) -&gt; u64 fails pub fn slugify(s: str) -&gt; str "><summary><span class="mod-file">slug.blood</span><span class="mod-meta mod-hide-sm">292 LOC</span><span class="mod-meta mod-hide-sm">0 types</span><span class="mod-meta">4 pub fn</span></summary><div class="mod-body"><p class="mod-group-label">Public functions</p><ul class="mod-sig-list"><li><span class="tok-kw">pub</span> <span class="tok-kw">fn</span> slugify_range_into( input: [<span class="tok-type">u8</span>], start: <span class="tok-type">u64</span>, end: <span class="tok-type">u64</span>, <span class="tok-kw">mut</span> out: [<span class="tok-type">u8</span>], ) -&gt; <span class="tok-type">u64</span> <span class="tok-kw">fails</span></li><li><span class="tok-kw">pub</span> <span class="tok-kw">fn</span> slugify_into(input: [<span class="tok-type">u8</span>], <span class="tok-kw">mut</span> out: [<span class="tok-type">u8</span>]) -&gt; <span class="tok-type">u64</span> <span class="tok-kw">fails</span></li><li><span class="tok-kw">pub</span> <span class="tok-kw">fn</span> slugify_len(input: [<span class="tok-type">u8</span>]) -&gt; <span class="tok-type">u64</span> <span class="tok-kw">fails</span></li><li><span class="tok-kw">pub</span> <span class="tok-kw">fn</span> slugify(s: <span class="tok-type">str</span>) -&gt; <span class="tok-type">str</span></li></ul><p style="margin:0.75rem 0 0;font-size:0.8125rem;"><a href="https://github.com/Blood-Libs/deunicode/blob/main/slug.blood" rel="noopener">View slug.blood on GitHub</a></p></div></details><details class="module-row" data-search="tables.blood  "><summary><span class="mod-file">tables.blood</span><span class="mod-meta mod-hide-sm">63 LOC</span><span class="mod-meta mod-hide-sm">0 types</span><span class="mod-meta">0 pub fn</span></summary><div class="mod-body"><p class="mod-group-label">Internal or re-export module. Inspect full source on GitHub.</p><p style="margin:0.75rem 0 0;font-size:0.8125rem;"><a href="https://github.com/Blood-Libs/deunicode/blob/main/tables.blood" rel="noopener">View tables.blood on GitHub</a></p></div></details><details class="module-row" data-search="types.blood  pub enum deunicodeerrorkind pub struct deunicodeerror pub struct charmapping pub enum deunicodecow pub enum asciichunk pub struct asciicharsiter"><summary><span class="mod-file">types.blood</span><span class="mod-meta mod-hide-sm">243 LOC</span><span class="mod-meta mod-hide-sm">6 types</span><span class="mod-meta">0 pub fn</span></summary><div class="mod-body"><p class="mod-group-label">Public types & constants</p><ul class="mod-sig-list"><li><span class="tok-kw">pub</span> <span class="tok-kw">enum</span> DeunicodeErrorKind</li><li><span class="tok-kw">pub</span> <span class="tok-kw">struct</span> DeunicodeError</li><li><span class="tok-kw">pub</span> <span class="tok-kw">struct</span> CharMapping</li><li><span class="tok-kw">pub</span> <span class="tok-kw">enum</span> DeunicodeCow</li><li><span class="tok-kw">pub</span> <span class="tok-kw">enum</span> AsciiChunk</li><li><span class="tok-kw">pub</span> <span class="tok-kw">struct</span> AsciiCharsIter</li></ul><p style="margin:0.75rem 0 0;font-size:0.8125rem;"><a href="https://github.com/Blood-Libs/deunicode/blob/main/types.blood" rel="noopener">View types.blood on GitHub</a></p></div></details><details class="module-row" data-search="budget_property_tests.blood test suite"><summary><span class="mod-file">budget_property_tests.blood</span><span class="mod-meta mod-hide-sm">461 LOC</span><span class="mod-meta mod-hide-sm">Test suite</span><span class="mod-meta">0 tests</span></summary><div class="mod-body"><p style="margin:0;font-size:0.8125rem;">Verification test file. <a href="https://github.com/Blood-Libs/deunicode/blob/main/budget_property_tests.blood" rel="noopener">View budget_property_tests.blood on GitHub</a></p></div></details><details class="module-row" data-search="deunicode_tests.blood test suite"><summary><span class="mod-file">deunicode_tests.blood</span><span class="mod-meta mod-hide-sm">702 LOC</span><span class="mod-meta mod-hide-sm">Test suite</span><span class="mod-meta">0 tests</span></summary><div class="mod-body"><p style="margin:0;font-size:0.8125rem;">Verification test file. <a href="https://github.com/Blood-Libs/deunicode/blob/main/deunicode_tests.blood" rel="noopener">View deunicode_tests.blood on GitHub</a></p></div></details>
+      </div>
+    </section>
+
+      
+        <section class="section" id="changelog">
+          <h2>Changelog</h2>
+          <div class="prose"><p>All notable changes to <code>deunicode</code> (<code>Blood-Libs/deunicode</code>) are documented here.</p>
+<h2 id="chg-010---2026-12-31">[0.1.0] - 2026-12-31<a class="heading-anchor" href="#chg-010---2026-12-31" aria-label="Link to section">#</a></h2>
+<h3 id="chg-added">Added<a class="heading-anchor" href="#chg-added" aria-label="Link to section">#</a></h3>
+<ul><li><strong>Compact Hybrid O(1) Tables (<code>tables.blood</code>):</strong> Full <code>deunicode 1.6.2</code> dataset (79,830 mapped scalars across <code>U+0000..=U+222DD</code>) encoded as a 56,405-byte pure-ASCII <code>MAPPING</code> pool plus 709 deduplicated 128-entry pointer blocks (272,257 bytes) with a direct zero-indirection prefix for <code>U+0000..=U+04FF</code> and a 2,168-byte second-stage index (<code>30.6%</code> smaller raw than flat pointers; 100% bit-for-bit verified across all 1,114,112 Unicode code points).</li><li><strong>Core Value Types (<code>types.blood</code>):</strong> Zero-allocation <code>DeunicodeError</code>, <code>DeunicodeErrorKind</code>, <code>CharMapping</code> (<code>len</code>, <code>is_empty</code>, <code>byte</code>, <code>first_byte</code>, <code>last_byte</code>, <code>eq_bytes</code>, <code>copy_into</code>, <code>to_str</code>), <code>DeunicodeCow</code> (<code>Unchanged</code>, <code>Owned</code>), <code>AsciiChunk</code>, and <code>AsciiCharsIter</code>.</li><li><strong>SIMD Zero-Alloc Transliteration Engine (<code>deunicode.blood</code>):</strong> Fused <code>u8x32</code>/<code>u8x16</code> SIMD scan-and-copy for <code>&lt; 0x7F</code> ASCII prefixes, <code>u8x16</code> interior printable-ASCII run copy, strict RFC 3629 UTF-8 validation, zero-backtrack <code>pending_space</code> trimming state machine, <code>deunicode_into</code>, <code>deunicode_with_tofu_into</code>, <code>deunicode_with_tofu_range_into</code>, <code>deunicode_len</code>, <code>deunicode_with_tofu_len</code>, <code>deunicode_char</code>, <code>deunicode_char_bytes</code>, <code>deunicode_char_into</code>, <code>deunicode_scalar</code>, <code>deunicode_with_tofu_cow</code>, <code>deunicode</code>, <code>deunicode_with_tofu</code>, <code>to_ascii_lossy</code>, and <code>is_pure_ascii</code>.</li><li><strong>URL/Filename Slugging (<code>slug.blood</code>):</strong> <code>slugify</code>, <code>slugify_into</code>, <code>slugify_range_into</code>, and <code>slugify_len</code> with 100% bit-for-bit parity against <code>slug 0.1.6</code>.</li><li><strong>Verification Suite:</strong> 60 tests across <code>deunicode_tests.blood</code> and <code>budget_property_tests.blood</code> covering upstream <code>deunicode 1.6.2</code> and <code>slug 0.1.6</code> examples, 5 <code>@budget(max_heap_allocs: 0)</code> proofs, 6 <code>std.Tape</code> property tests, and 3 zero-trap fuzz suites.</li></ul></div>
+        </section>
+
+      <section class="section" id="related">
+        <h2>Related Packages</h2>
+        <p class="section-lead">Category: Text, Search &amp; Unicode. Topics: ascii, blood, blood-lang, deunicode, simd, slug, transliteration, unicode, wasm32, zero-alloc.</p>
+        <div class="related-grid"><a class="pkg-card" href="../whatlang/"><div class="pkg-card-top"><span class="pkg-name">whatlang</span><span class="pkg-ver">v0.1.0</span></div><p class="pkg-desc">70-language &amp; 25-script natural language detector: compact 89.6 KiB inverted trigram index, SIMD u8x32 script scan, stack hash table @budget(max_heap_allocs: 0) &amp; 100% whatlang 0.18.0 parity</p></a><a class="pkg-card" href="../unicode-text/"><div class="pkg-card-top"><span class="pkg-name">unicode-text</span><span class="pkg-ver">v0.2.0</span></div><p class="pkg-desc">Unicode 18.0.0 UAX #29 segmentation, UAX #15 NFC/NFD/NFKC/NFKD normalization, and UAX #11 terminal width</p></a><a class="pkg-card" href="../textwrap/"><div class="pkg-card-top"><span class="pkg-name">textwrap</span><span class="pkg-ver">v0.1.0</span></div><p class="pkg-desc">Knuth-Plass optimal-fit and greedy Unicode-aware word wrapping, ANSI-preserving wrap, indent/dedent/refill, and hyphenation</p></a><a class="pkg-card" href="../heck-case/"><div class="pkg-card-top"><span class="pkg-name">heck-case</span><span class="pkg-ver">v0.1.0</span></div><p class="pkg-desc">Unicode/ASCII case conversion engine (snake/kebab/camel/pascal/title/train/shouty): compact full-Unicode + SpecialCasing tables, @budget(max_heap_allocs: 0) _into APIs &amp; 100% heck 0.5.0 parity</p></a><a class="pkg-card" href="../strsim/"><div class="pkg-card-top"><span class="pkg-name">strsim</span><span class="pkg-ver">v0.1.0</span></div><p class="pkg-desc">String similarity &amp; edit distance: Myers 64-bit Levenshtein, Hyyrö OSA, Damerau-Levenshtein, peq/TZCNT Jaro-Winkler, Sørensen-Dice, SIMD Hamming, @budget(max_heap_allocs: 0) &amp; strsim 0.11.1 parity</p></a><a class="pkg-card" href="../unicode-bidi/"><div class="pkg-card-top"><span class="pkg-name">unicode-bidi</span><span class="pkg-ver">v0.1.0</span></div><p class="pkg-desc">UAX #9 Unicode 16.0.0 Bidirectional Algorithm: 14.2 KiB O(1) UCD tables (1.11M code points), SIMD ASCII fast path, UTF-8/UTF-16, @budget(max_heap_allocs: 0) &amp; unicode-bidi 0.3.18 parity</p></a></div>
+        <nav class="pager" aria-label="Adjacent packages"><a href="../data-url/"><span class="pager-dir">Previous package</span><span class="pager-name">data-url</span></a><a class="next" href="../snowball-stemmer/"><span class="pager-dir">Next package</span><span class="pager-name">snowball-stemmer</span></a></nav>
+      </section>
+    </div>
+    
+  </main>
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div>
+        <strong>Blood-Libs</strong>: pure Blood (<span class="mono">caps: []</span>, 0 unsafe, freestanding <span class="mono">wasm32-unknown-unknown</span>) libraries.
+        <br>Updated 2027-01-01. Package license: BSD-3-Clause.
+      </div>
+      <div class="footer-links">
+        <a href="../">Catalog</a>
+        <a href="../benchmarks/" >Benchmarks</a>
+        <a href="./llms.txt">llms.txt</a>
+        <a href="https://github.com/Blood-Libs" rel="noopener">GitHub Org</a>
+      </div>
+    </div>
+  </footer>
+  <script src="./app.js" defer></script>
+</body>
+</html>
